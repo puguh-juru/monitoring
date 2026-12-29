@@ -1,0 +1,9 @@
+/target
+/data
+.env
+*.log
+**/__pycache__/
+firmware/.pio/
+firmware/build/
+firmware/.vscode/
+.DS_Store

@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Profil tujuan data time-series, pemilihan/ pembuatan bucket, dan perlindungan antrean saat pergantian.</p>{% endblock %}
+{% block content %}
+<section class="grid grid-4 mb-24">
+  <article class="card stat-card tone-info">
+    <div class="stat-top"><span class="stat-label">Bucket aktif</span><span class="badge {% if has_active %}ok{% else %}warn{% endif %}">{% if has_active %}Aktif{% else %}Belum ada{% endif %}</span></div>
+    <div class="stat-value" style="font-size:20px">{% if active_bucket.is_some() %}{{ active_bucket.as_ref().unwrap() }}{% else %}—{% endif %}</div>
+    <div class="stat-sub">{% if active_name.is_some() %}{{ active_name.as_ref().unwrap() }}{% else %}Pilih profil InfluxDB{% endif %}</div>
+  </article>
+  <article class="card stat-card {% if outbox_total > 0 %}tone-warn{% else %}tone-ok{% endif %}">
+    <div class="stat-top"><span class="stat-label">Antrean outbox</span></div>
+    <div class="stat-value">{{ outbox_total }}<small>titik</small></div>
+    <div class="stat-sub">{{ outbox_alert }} alert menunggu · tertua {% if outbox_oldest.is_some() %}{{ outbox_oldest.as_ref().unwrap() }}{% else %}—{% endif %}</div>
+  </article>
+  <article class="card stat-card tone-muted">
+    <div class="stat-top"><span class="stat-label">Kebijakan ganti profil</span></div>
+    <div class="stat-value" style="font-size:20px">Drain lalu pindah</div>
+    <div class="stat-sub">Default aman: antrean lama ditulis ke profil lama sebelum profil baru aktif.</div>
+  </article>
+  <article class="card stat-card tone-info">
+    <div class="stat-top"><span class="stat-label">Bucket terdeteksi</span></div>
+    <div class="stat-value">{{ buckets.len() }}<small>bucket</small></div>
+    <div class="stat-sub">Daftar diambil dari profil aktif.</div>
+  </article>
+</section>
+
+{% if pending_switch.is_some() %}
+<div class="banner banner-info"><span class="banner-icon">⟳</span><div>Perpindahan tertunda ke <strong>{{ pending_switch.as_ref().unwrap() }}</strong>. Profil baru akan aktif otomatis setelah antrean outbox kosong.</div></div>
+{% endif %}
+{% if bucket_error.is_some() %}
+<div class="banner banner-warn"><span class="banner-icon">!</span><div>Daftar bucket tidak dapat dimuat dari profil aktif: {{ bucket_error.as_ref().unwrap() }}</div></div>
+{% endif %}
+{% if outbox_last_error.is_some() %}
+<div class="banner banner-warn"><span class="banner-icon">!</span><div>Kendala tulis terakhir: <span class="mono">{{ outbox_last_error.as_ref().unwrap() }}</span>. Baris tetap di antrean dan dicoba ulang dengan backoff; tidak ada data yang dibuang secara diam-diam.</div></div>
+{% endif %}
+
+<div class="grid grid-main-side">
+  <section class="stack">
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Profil InfluxDB</h2>
+          <p class="card-sub">Profil bersifat revisi. Token hanya bisa ditulis, tidak pernah ditampilkan kembali.</p>
+        </div>
+        <span class="badge info no-dot">{{ profiles.len() }} profil</span>
+      </div>
+      {% if has_profiles %}
+      <div class="list">
+        {% for p in profiles %}
+        <div class="list-item" style="align-items:flex-start">
+          <span class="list-icon {% if p.is_active %}teal{% else %}slate{% endif %}">DB</span>
+          <div class="list-main">
+            <div class="list-title">{{ p.name }} <span class="badge {{ p.active_class }}">{{ p.active_badge }}</span></div>
+            <div class="list-sub"><span class="mono">{{ p.url }}</span> · org <span class="mono">{{ p.org }}</span> · bucket <span class="chip mono">{{ p.bucket }}</span></div>
+            <div class="list-sub">Dibuat {{ p.created }}</div>
+            {% if is_admin && !p.is_active %}
+            <div class="btn-row mt-12">
+              <form method="post" action="/settings/influx/{{ p.id }}/activate" class="inline-form" data-confirm="Uji koneksi lalu aktifkan profil ini setelah antrean outbox kosong?">
+                <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+                <button class="btn btn-primary btn-sm" type="submit" name="mode" value="drain">Uji &amp; aktifkan setelah antrean kosong</button>
+              </form>
+              <form method="post" action="/settings/influx/{{ p.id }}/activate" class="inline-form" data-confirm="Uji koneksi lalu pindah sekarang? Titik lama tetap ditulis ke profil lama, titik baru ke profil ini.">
+                <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+                <button class="btn btn-secondary btn-sm" type="submit" name="mode" value="now">Uji &amp; pindah sekarang</button>
+              </form>
+            </div>
+            {% endif %}
+          </div>
+          <div class="list-actions">
+            {% if is_admin %}
+            <form method="post" action="/settings/influx/{{ p.id }}/test" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+              <button class="btn btn-secondary btn-sm" type="submit">Uji koneksi</button>
+            </form>
+            <a class="btn btn-ghost btn-sm" href="{{ p.from_href }}">Buat revisi</a>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty"><strong>Belum ada profil InfluxDB</strong>Buat profil untuk mulai menulis telemetri.</div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Bucket pada profil aktif</h2>
+          <p class="card-sub">Pilih bucket saat membuat revisi profil, atau buat bucket baru dengan retensi tertentu.</p>
+        </div>
+        {% if has_active %}<span class="chip mono">{{ active_bucket.as_ref().unwrap() }}</span>{% endif %}
+      </div>
+      <div class="card-body stack">
+        {% if has_buckets %}
+        <div class="table-wrap card" style="box-shadow:none; overflow:hidden">
+          <table class="table compact">
+            <thead><tr><th>Nama bucket</th><th>Retensi</th><th></th></tr></thead>
+            <tbody>
+              {% for b in buckets %}
+              <tr><td><span class="mono">{{ b.name }}</span> {% if b.is_write_target %}<span class="badge ok">Tujuan tulis</span>{% endif %}</td><td class="small muted">{{ b.retention_text }}</td><td class="actions"><span class="small muted">Gunakan nama ini di formulir revisi</span></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="small muted">Belum ada bucket yang dapat ditampilkan. Pastikan token memiliki izin membaca bucket.</p>
+        {% endif %}
+
+        {% if is_admin && has_active %}
+        <form method="post" action="/settings/influx/buckets">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <div class="form-grid cols-3">
+            <label class="field"><span>Nama bucket baru</span><input type="text" name="bucket_name" placeholder="powermeter-archive" required></label>
+            <label class="field"><span>Retensi (hari, 0 = tak terbatas)</span><input type="number" name="retention_days" value="0" min="0" max="3650"></label>
+            <div class="field"><span>&nbsp;</span><button class="btn btn-primary" type="submit">Buat bucket di InfluxDB</button></div>
+          </div>
+          <p class="help mt-8">Bucket dibuat langsung di InfluxDB memakai token profil aktif. Setelah dibuat, buat revisi profil dengan bucket tersebut untuk memakainya sebagai tujuan tulis.</p>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Kompatibilitas multi-panel (dual-write)</h2>
+          <p class="card-sub">Panel baru ditulis ke pengukuran bertag <span class="code-inline">panel_data_v2</span> (tag <span class="code-inline">site</span>, <span class="code-inline">gateway</span>, <span class="code-inline">panel</span>).</p>
+        </div>
+        <span class="badge {% if panel_dual_write %}ok{% else %}muted{% endif %}">{% if panel_dual_write %}Aktif{% else %}Nonaktif{% endif %}</span>
+      </div>
+      <div class="card-body">
+        <form method="post" action="/settings/influx/panel-dual-write" class="between" data-confirm="Ubah pengaturan dual-write panel_data legacy?">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <label class="inline"><input type="checkbox" name="panel_dual_write" {% if panel_dual_write %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><span class="small">Tetap tulis salinan legacy <span class="code-inline">panel_data</span> (tanpa tag) untuk dashboard lama dan rollback.</span></label>
+          <button class="btn btn-secondary btn-sm" type="submit" {% if !is_admin %}disabled{% endif %}>Simpan</button>
+        </form>
+        <p class="help mt-8">Matikan hanya setelah semua dashboard lama dimigrasikan ke <span class="code-inline">panel_data_v2</span>. Selama aktif, setiap titik telemetri menghasilkan dua baris outbox (volume telemetri ±2×). Backfill data lama: <span class="code-inline">powerd backfill-panel-v2 --site … --gateway … --panel PANEL-01</span>.</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="sticky-side">
+    <div class="card">
+      <div class="card-head bordered">
+        <div><h2 class="card-title">Profil InfluxDB baru</h2><p class="card-sub">Token dienkripsi AES-256-GCM sebelum disimpan.</p></div>
+      </div>
+      <div class="card-body">
+        {% if !is_admin %}
+        <div class="banner banner-info"><span class="banner-icon">i</span><div>Hanya administrator yang dapat mengubah profil koneksi dan bucket.</div></div>
+        {% endif %}
+        {% if form.from_note.is_some() %}<div class="review-note mb-16">{{ form.from_note.as_ref().unwrap() }}</div>{% endif %}
+        <form method="post" action="/settings/influx">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <div class="form-grid" style="grid-template-columns:1fr">
+            <label class="field"><span>Nama profil</span><input type="text" name="name" value="{{ form.name }}" placeholder="InfluxDB Produksi" required {% if !is_admin %}disabled{% endif %}></label>
+            <label class="field"><span>URL InfluxDB</span><input type="url" name="url" value="{{ form.url }}" placeholder="http://influxdb:8086" required {% if !is_admin %}disabled{% endif %}></label>
+            <div class="form-grid" style="gap:12px">
+              <label class="field"><span>Organisasi</span><input type="text" name="org" value="{{ form.org }}" required {% if !is_admin %}disabled{% endif %}></label>
+              <label class="field"><span>Bucket tujuan</span><input type="text" name="bucket" value="{{ form.bucket }}" list="bucket-names" required {% if !is_admin %}disabled{% endif %}></label>
+            </div>
+            <datalist id="bucket-names">{% for b in buckets %}<option value="{{ b.name }}"></option>{% endfor %}</datalist>
+            <label class="field"><span>API Token</span><input type="password" name="token" value="" placeholder="{% if form.has_token_placeholder %}Isi token (wajib untuk revisi){% else %}Token akses InfluxDB{% endif %}" autocomplete="new-password" required {% if !is_admin %}disabled{% endif %}><small>Token membutuhkan izin tulis ke bucket tujuan; izin baca bucket diperlukan untuk daftar bucket di UI.</small></label>
+            <div class="form-grid" style="gap:12px">
+              <label class="field"><span>Timeout (ms)</span><input type="number" name="timeout_ms" value="{{ form.timeout_ms }}" min="500" max="120000" {% if !is_admin %}disabled{% endif %}></label>
+              <label class="field"><span>Ukuran batch</span><input type="number" name="batch_size" value="{{ form.batch_size }}" min="1" max="1000" {% if !is_admin %}disabled{% endif %}></label>
+            </div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary btn-block" type="submit" {% if !is_admin %}disabled{% endif %}>Simpan profil InfluxDB</button></div>
+        </form>
+        <p class="help mt-12">Mengganti bucket hanya memindahkan tujuan tulis baru. Data historis di bucket lama tidak disalin otomatis; gunakan pemilih bucket di halaman Monitoring untuk membaca riwayat.</p>
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}

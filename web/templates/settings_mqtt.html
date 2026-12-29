@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Profil koneksi backend ke broker MQTT. Perubahan diuji sebelum diaktifkan dan tidak memerlukan restart layanan.</p>{% endblock %}
+{% block content %}
+<section class="card mb-24">
+  <div class="card-body between">
+    <div class="inline">
+      <span class="avatar" style="width:44px;height:44px;border-radius:13px;flex-basis:44px;background:{% if mqtt_connected %}linear-gradient(135deg,#00d78f,#36b7ff){% else %}#fde2e5{% endif %};color:{% if mqtt_connected %}#001a2f{% else %}#a51d2d{% endif %}">MQ</span>
+      <div>
+        <div class="inline"><strong>Koneksi MQTT backend</strong><span class="badge {% if mqtt_connected %}ok{% else %}danger{% endif %}">{% if mqtt_connected %}Terhubung{% else %}Terputus{% endif %}</span></div>
+        <div class="small muted">{{ mqtt_profile }} · {{ mqtt_host }} · perubahan terakhir {{ mqtt_last_change }}</div>
+      </div>
+    </div>
+    <div class="hero-meta" style="gap:18px">
+      <div><small class="muted">Detail</small><strong style="color:var(--navy-900)">{{ mqtt_detail }}</strong></div>
+      <div><small class="muted">Pesan terakhir</small><strong style="color:var(--navy-900)">{{ mqtt_last_message }}</strong></div>
+      <div><small class="muted">Reconnect</small><strong style="color:var(--navy-900)">{{ mqtt_reconnects }}×</strong></div>
+    </div>
+  </div>
+  {% if mqtt_last_error.is_some() %}
+  <div class="card-foot" style="color:var(--red-700); border-radius:0 0 var(--radius) var(--radius)">Error terakhir: <span class="mono">{{ mqtt_last_error.as_ref().unwrap() }}</span></div>
+  {% endif %}
+</section>
+
+<div class="grid grid-main-side">
+  <section class="stack">
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Profil tersimpan</h2>
+          <p class="card-sub">Profil bersifat revisi. Mengubah profil membuat baris baru sehingga riwayat tetap utuh.</p>
+        </div>
+        <span class="badge info no-dot">{{ profiles.len() }} profil</span>
+      </div>
+      {% if has_profiles %}
+      <div class="list">
+        {% for p in profiles %}
+        <div class="list-item">
+          <span class="list-icon {% if p.is_active %}blue{% else %}slate{% endif %}">MQ</span>
+          <div class="list-main">
+            <div class="list-title">{{ p.name }} <span class="badge {{ p.active_class }}">{{ p.active_badge }}</span><span class="badge muted no-dot">{{ p.tls_text }}</span>{% if p.has_password %}<span class="badge muted no-dot">Password tersimpan</span>{% endif %}</div>
+            <div class="list-sub"><span class="mono">{{ p.host }}:{{ p.port }}</span> · client <span class="mono">{{ p.client_id }}</span> · user {{ p.username }} · keepalive {{ p.keepalive }} dtk · clean session {% if p.clean_session %}ya{% else %}tidak{% endif %} · {{ p.created }}</div>
+          </div>
+          <div class="list-actions">
+            {% if is_admin %}
+            <form method="post" action="/settings/mqtt/{{ p.id }}/test" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+              <button class="btn btn-secondary btn-sm" type="submit">Uji</button>
+            </form>
+            {% if !p.is_active %}
+            <form method="post" action="/settings/mqtt/{{ p.id }}/activate" class="inline-form" data-confirm="Aktifkan profil MQTT ini? Backend akan terputus dari broker lama dan menyambung ke broker baru.">
+              <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+              <button class="btn btn-primary btn-sm" type="submit">Uji &amp; aktifkan</button>
+            </form>
+            {% endif %}
+            <a class="btn btn-ghost btn-sm" href="{{ p.from_href }}">Buat revisi</a>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty"><strong>Belum ada profil MQTT</strong>Buat profil pertama untuk menghubungkan backend ke broker.</div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-head bordered"><div><h2 class="card-title">Topik yang dilanggan backend</h2><p class="card-sub">Topik legacy tetap dilanggan agar Gateway 2 v1 dan dashboard lama berjalan selama migrasi.</p></div></div>
+      <div class="card-body">
+        <pre class="code-block">power meter/data                       (legacy telemetri panel)
+alert pemadaman/gedung                 (legacy alert gedung)
+pm/+/+/telemetry                       (v2 telemetri panel)
+pm/+/+/alert                           (v2 alert gedung)
+pm/+/+/status                          (heartbeat & status gateway/node)
+pm/+/+/event                           (event siklus hidup)
+pm/+/+/config/ack                      (ACK konfigurasi)
+pm/+/+/ota/progress                    (progres & hasil OTA)</pre>
+        <p class="small muted mt-12">QoS 1 untuk command/ACK. Backend tidak berlangganan topik <span class="code-inline">cmd/#</span>; topik perintah hanya diterbitkan ke gateway sesuai ACL.</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="sticky-side">
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Profil MQTT baru</h2>
+          <p class="card-sub">Diuji dengan client ID sementara sebelum diaktifkan.</p>
+        </div>
+      </div>
+      <div class="card-body">
+        {% if !is_admin %}
+        <div class="banner banner-info"><span class="banner-icon">i</span><div>Hanya administrator yang dapat menambah atau mengaktifkan profil koneksi.</div></div>
+        {% endif %}
+        {% if form.from_note.is_some() %}<div class="review-note mb-16">{{ form.from_note.as_ref().unwrap() }}</div>{% endif %}
+        <form method="post" action="/settings/mqtt">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <input type="hidden" name="base_id" value="{{ form.base_id }}">
+          <div class="form-grid" style="grid-template-columns:1fr">
+            <label class="field"><span>Nama profil</span><input type="text" name="name" value="{{ form.name }}" placeholder="Broker Produksi" required {% if !is_admin %}disabled{% endif %}></label>
+            <div class="form-grid" style="gap:12px">
+              <label class="field"><span>Host</span><input type="text" name="host" value="{{ form.host }}" placeholder="broker.example.id" required {% if !is_admin %}disabled{% endif %}></label>
+              <label class="field"><span>Port</span><input type="number" name="port" value="{{ form.port }}" min="1" max="65535" required {% if !is_admin %}disabled{% endif %}></label>
+            </div>
+            <div class="check-card"><input type="checkbox" name="tls" id="mqtt_tls" {% if form.tls %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><label for="mqtt_tls"><strong>MQTT/TLS</strong><br><span>Gunakan koneksi terenkripsi dengan root CA sistem (port umum 8883).</span></label></div>
+            <label class="field"><span>Client ID</span><input type="text" name="client_id" value="{{ form.client_id }}" placeholder="powerd-backend" {% if !is_admin %}disabled{% endif %}><small>Harus unik di broker. Disarankan stabil dengan clean session = tidak.</small></label>
+            <div class="form-grid" style="gap:12px">
+              <label class="field"><span>Username</span><input type="text" name="username" value="{{ form.username }}" autocomplete="off" {% if !is_admin %}disabled{% endif %}></label>
+              <label class="field"><span>Password</span><input type="password" name="password" value="" placeholder="{% if form.has_password %}•••••••• (kosongkan = tetap){% else %}Password broker{% endif %}" autocomplete="new-password" {% if !is_admin %}disabled{% endif %}></label>
+            </div>
+            <label class="field"><span>Keepalive (detik)</span><input type="number" name="keepalive_secs" value="{{ form.keepalive_secs }}" min="5" max="3600" {% if !is_admin %}disabled{% endif %}></label>
+            <div class="check-card"><input type="checkbox" name="clean_session" id="clean_session" {% if form.clean_session %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><label for="clean_session"><strong>Clean session</strong><br><span>Nonaktifkan agar subscription QoS 1 dan pesan tertunda dipertahankan broker saat backend terputus.</span></label></div>
+            <div class="check-card"><input type="checkbox" name="legacy_topics" id="legacy_topics" {% if form.legacy_topics %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><label for="legacy_topics"><strong>Topik legacy</strong><br><span>Tetap mendukung <span class="mono">power meter/data</span> dan <span class="mono">alert pemadaman/gedung</span>.</span></label></div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary btn-block" type="submit" {% if !is_admin %}disabled{% endif %}>Simpan profil MQTT</button></div>
+          <p class="help mt-12">Password disimpan terenkripsi AES-256-GCM dan tidak pernah dikembalikan oleh API atau ditampilkan di UI.</p>
+        </form>
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}

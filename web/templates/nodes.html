@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Node panel 3 fasa dan alert pemadaman gedung yang terdaftar pada pasangan gateway.</p>{% endblock %}
+{% block content %}
+{% if is_admin %}
+<details class="card mb-16">
+  <summary style="padding:14px 20px; cursor:pointer" class="between">
+    <span><strong>Daftarkan node baru</strong> <span class="small muted">· panel DIRIS atau alert gedung</span></span>
+    <span class="btn btn-primary btn-sm">Tambah node</span>
+  </summary>
+  <div class="card-body" style="border-top:1px solid var(--slate-100)">
+    {% if has_pairs %}
+    <form method="post" action="/nodes">
+      <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+      <div class="form-grid cols-3">
+        <label class="field"><span>Gateway pair</span>
+          <select name="pair_id" required>{% for p in pairs %}<option value="{{ p.id }}">{{ p.label }}</option>{% endfor %}</select>
+        </label>
+        <label class="field"><span>Jenis node</span>
+          <select name="kind" required><option value="node-panel">Panel 3 Fasa</option><option value="node-alert">Alert Gedung</option></select>
+        </label>
+        <label class="field"><span>Node ID</span><input type="text" name="node_id" placeholder="GEDUNG_C / PANEL-02" required></label>
+        <label class="field"><span>Nama tampilan</span><input type="text" name="name" placeholder="Alert Gedung C" required></label>
+        <label class="field"><span>MAC ESP-NOW / station (disarankan)</span><input type="text" name="mac" placeholder="AA:BB:CC:DD:EE:FF"><small>Wajib untuk OTA/config node nyata; lihat di log serial perangkat.</small></label>
+        <label class="field"><span>Model hardware</span><input type="text" name="hardware_model" value="esp32"></label>
+        <label class="field"><span>Panel ID (node panel, 1–65535)</span><input type="number" name="panel_id" min="1" max="65535" placeholder="2"><small>Tag dashboard = Node ID (mis. PANEL-02). Harus unik di bucket.</small></label>
+        <label class="field"><span>Kapasitas panel (kVA)</span><input type="number" name="capacity_kva" min="0.1" step="0.1" placeholder="33"></label>
+        <label class="field"><span>Tarif panel (Rp/kWh)</span><input type="number" name="tariff" min="0" step="0.1" placeholder="1444.7"></label>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Simpan node</button><span class="small muted">Field panel_id/kapasitas/tarif hanya dipakai untuk node panel.</span></div>
+    </form>
+    {% else %}<p class="small muted">Daftarkan gateway pair terlebih dahulu sebelum menambah node.</p>{% endif %}
+  </div>
+</details>
+{% endif %}
+<div class="card">
+  <div class="card-head bordered">
+    <div>
+      <h2 class="card-title">Daftar node</h2>
+      <p class="card-sub">Klik node untuk melihat kesehatan, mengirim konfigurasi aman, dan memantau OTA.</p>
+    </div>
+  </div>
+  {% if has_nodes %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Node</th><th>Gateway pair</th><th>Status</th><th>Listrik / Baterai</th><th>Firmware</th><th>Terakhir terlihat</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for n in nodes %}
+        <tr>
+          <td>
+            <div class="job-target">
+              <span class="list-icon {% if n.kind == "node-panel" %}blue{% else %}teal{% endif %}">{{ n.kind_short }}</span>
+              <div>
+                <a href="{{ n.href }}"><strong>{{ n.name }}</strong></a>
+                <span class="sub mono">{{ n.node_id }} · {{ n.mac }}{% if n.has_panel_meta %} · {{ n.panel_id_text }}{% endif %}</span>
+              </div>
+            </div>
+          </td>
+          <td>{{ n.pair_name }}<span class="sub">{{ n.site_name }}</span></td>
+          <td><span class="badge {{ n.badge_class }}">{{ n.status_label }}</span></td>
+          <td>
+            {% if n.has_power %}<span class="badge {{ n.power_class }}">{{ n.power_label }}</span>{% endif %}
+            {% if n.has_battery %}
+            <span class="battery {{ n.battery_class }}" style="margin-left:6px"><span class="battery-shell"><span class="battery-fill" style="width: {{ n.battery_width }}%"></span></span>{{ n.battery_text }}</span>
+            {% endif %}
+            {% if !n.has_power && !n.has_battery %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td><span class="mono">{{ n.firmware }}</span><span class="sub">config rev {{ n.config_revision }}</span></td>
+          <td class="small muted">{{ n.last_seen_short }}</td>
+          <td class="actions">
+            {% if n.grafana_url.is_some() %}<a class="btn btn-primary btn-sm" href="{{ n.grafana_url.as_ref().unwrap() }}" target="_blank" rel="noopener">Grafana</a>{% endif %}
+            <a class="btn btn-secondary btn-sm" href="{{ n.href }}">Detail</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><div class="empty-icon">◇</div><strong>Belum ada node terdaftar</strong>Node akan muncul setelah didaftarkan pada gateway pair.</div>
+  {% endif %}
+</div>
+
+<div class="banner banner-warn mt-24" role="note">
+  <span class="banner-icon">!</span>
+  <div><strong>Node alert (baterai):</strong> perangkat tidur sangat dalam dan hanya bangun saat perubahan status PLN atau timer cadangan. OTA dan konfigurasi dikirim saat node bangun, dengan ambang baterai minimum dan prioritas alert pemadaman. Firmware v1 yang berjalan saat ini belum memiliki penerima OTA — perlu flash USB sekali.</div>
+</div>
+{% endblock %}

@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Artefak firmware bertanda tangan, rilis, dan deployment OTA bertahap.</p>{% endblock %}
+{% block topbar_actions %}
+<a class="btn btn-secondary btn-sm" href="/ota">Riwayat OTA</a>
+{% endblock %}
+{% block content %}
+<div class="card mb-24">
+  <div class="card-body">
+    <div class="between mb-16">
+      <div>
+        <div class="eyebrow">Kunci verifikasi OTA</div>
+        <div class="inline mt-8"><span class="chip mono">{{ key_id }}</span><span class="mono-wrap small muted" id="ota-pubkey">{{ public_key }}</span></div>
+      </div>
+      <button class="btn btn-ghost btn-sm" type="button" data-copy="#ota-pubkey">Salin public key</button>
+    </div>
+    <div class="steps">
+      <div class="step"><strong><span class="step-num">1</span>Flash v2 via USB</strong><p>Gateway 2, Gateway 1, panel, dan alert node v1 belum punya penerima OTA. Flash basis v2 sekali di lokasi.</p></div>
+      <div class="step"><strong><span class="step-num">2</span>Unggah &amp; rilis</strong><p>Backend memvalidasi header image, chip, versi tertanam, lalu menandatangani manifest Ed25519.</p></div>
+      <div class="step"><strong><span class="step-num">3</span>Deploy canary</strong><p>MQTT hanya membawa perintah, URL HTTPS berumur pendek, dan manifest. Binary tidak lewat MQTT.</p></div>
+      <div class="step"><strong><span class="step-num">4</span>Trial &amp; rollback</strong><p>Perangkat memverifikasi, menulis slot nonaktif, reboot trial, lalu konfirmasi atau kembali ke slot lama.</p></div>
+    </div>
+  </div>
+</div>
+
+{% if is_admin %}
+<div class="grid grid-2 mb-24">
+  <section class="card">
+    <div class="card-head bordered">
+      <div><h2 class="card-title">Unggah firmware</h2><p class="card-sub">Hanya image aplikasi ESP-IDF (bukan bootloader/partition table) yang diterima.</p></div>
+      <span class="badge muted no-dot">Draft</span>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/firmware/upload" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+        <div class="form-grid">
+          <label class="field"><span>Jenis perangkat</span>
+            <select name="kind" required>
+              <option value="gateway-uplink">Gateway 2 · Uplink</option>
+              <option value="gateway-radio">Gateway 1 · Radio</option>
+              <option value="node-panel">Node Panel 3 Fasa</option>
+              <option value="node-alert">Node Alert Gedung</option>
+            </select>
+          </label>
+          <label class="field"><span>Hardware model (chip)</span>
+            <select name="hardware_model" required>
+              <option value="esp32">ESP32 (termasuk ESP32-ETH01)</option>
+              <option value="esp32-s3">ESP32-S3</option>
+              <option value="esp32-c3">ESP32-C3</option>
+              <option value="esp32-c6">ESP32-C6</option>
+            </select>
+          </label>
+          <label class="field"><span>Versi (sesuai app descriptor)</span><input type="text" name="version" placeholder="2.0.0" required></label>
+          <label class="field"><span>Version code</span><input type="number" name="version_code" placeholder="20000" min="1" required></label>
+          <label class="field"><span>Revisi hardware (opsional)</span><input type="text" name="hardware_revision" placeholder="rev-B"></label>
+          <label class="field"><span>Anti-rollback counter</span><input type="number" name="anti_rollback" placeholder="Kosongkan = version code" min="0"></label>
+          <label class="field full"><span>Catatan rilis</span><textarea name="release_notes" placeholder="Perubahan utama, perbaikan, dan risiko yang diketahui." style="min-height:64px"></textarea></label>
+          <label class="field full"><span>File firmware (.bin)</span><input type="file" name="file" accept=".bin,application/octet-stream" required></label>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Unggah &amp; validasi</button><span class="small muted">Hasil unggahan berstatus draft sampai dirilis.</span></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head bordered">
+      <div><h2 class="card-title">Buat deployment OTA</h2><p class="card-sub">Satu job aktif per gateway pair. Mulai dari satu target canary.</p></div>
+      {% if has_released %}<span class="badge ok no-dot">{{ released.len() }} rilis tersedia</span>{% else %}<span class="badge warn no-dot">Belum ada rilis</span>{% endif %}
+    </div>
+    <div class="card-body">
+      {% if has_released && has_targets %}
+      <form method="post" action="/firmware/deploy" data-confirm="Buat deployment OTA? Perangkat akan menerima perintah pembaruan firmware bertanda tangan.">
+        <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+        <div class="form-grid">
+          <label class="field full"><span>Artefak rilis</span>
+            <select name="artifact_id" required>
+              {% for a in released %}<option value="{{ a.id }}">{{ a.kind_short }} · v{{ a.version }} ({{ a.hardware_model }}) — {{ a.release_notes }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field full"><span>Target perangkat</span>
+            <select name="target" required>
+              {% for t in targets %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+            </select>
+            <small>Jenis target harus sama dengan jenis artefak. Backend menolak ketidakcocokan.</small>
+          </label>
+          <label class="field"><span>Nama deployment (opsional)</span><input type="text" name="name" placeholder="Canary Gedung A"></label>
+          <div class="form-grid" style="gap:12px; grid-template-columns:1fr 1fr">
+            <label class="field"><span>Max percobaan</span><input type="number" name="max_attempts" value="3" min="1" max="10"></label>
+            <label class="field"><span>Ambang gagal → jeda</span><input type="number" name="failure_threshold" value="1" min="1" max="100"></label>
+          </div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Jadwalkan OTA</button><span class="small muted">Alert node hanya menerima saat bangun, baterai cukup, dan tidak ada alert pemadaman.</span></div>
+      </form>
+      {% else if !has_released %}
+      <div class="empty"><div class="empty-icon">↑</div><strong>Belum ada artefak yang dirilis</strong>Unggah firmware lalu klik <em>Rilis</em> pada daftar artefak.</div>
+      {% else %}
+      <div class="empty"><strong>Belum ada target terdaftar</strong>Tambahkan gateway/node sebelum membuat deployment.</div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endif %}
+
+<section class="card mb-24">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Artefak firmware</h2><p class="card-sub">Immutable setelah diunggah. Mencabut artefak menghentikan job antrean baru yang memakainya.</p></div>
+    <span class="badge info no-dot">{{ artifacts.len() }} artefak</span>
+  </div>
+  {% if has_artifacts %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Firmware</th><th>Kompatibilitas</th><th>Integritas</th><th>Status</th><th>Diunggah</th><th></th></tr></thead>
+      <tbody>
+        {% for a in artifacts %}
+        <tr>
+          <td>
+            <div class="artifact-title"><strong>{{ a.kind_short }} · v{{ a.version }}</strong><span class="kind-tag">{{ a.kind }}</span></div>
+            <span class="sub">version code {{ a.version_code }} · tertanam {{ a.embedded_version }} / {{ a.embedded_project }} · {{ a.filename }} · {{ a.size_text }}</span>
+            {% if !a.release_notes.is_empty() %}<span class="sub">“{{ a.release_notes }}”</span>{% endif %}
+          </td>
+          <td>{{ a.hardware_model }}{% if !a.hardware_revision.is_empty() %} · {{ a.hardware_revision }}{% endif %}<span class="sub">kunci {{ a.key_id }}</span></td>
+          <td><span class="hash" title="{{ a.sha_full }}">sha256 {{ a.sha_short }}</span><span class="sub">public key {{ a.public_key_short }}</span></td>
+          <td><span class="badge {{ a.badge_class }}">{{ a.status_label }}</span></td>
+          <td class="small muted">{{ a.created }}</td>
+          <td class="actions">
+            {% if is_admin %}
+            <div class="btn-row" style="justify-content:flex-end">
+              {% if a.can_release %}
+              <form method="post" action="/firmware/{{ a.id }}/release" class="inline-form" data-confirm="Rilis artefak ini? Setelah dirilis, artefak dapat dijadwalkan ke perangkat.">
+                <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+                <button class="btn btn-primary btn-sm" type="submit">Rilis</button>
+              </form>
+              {% endif %}
+              {% if a.can_revoke %}
+              <form method="post" action="/firmware/{{ a.id }}/revoke" class="inline-form" data-confirm="Cabut artefak ini? Job baru yang masih antre akan dibatalkan; perangkat yang sedang/sudah update tidak diubah.">
+                <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+                <button class="btn btn-soft-danger btn-sm" type="submit">Cabut</button>
+              </form>
+              {% endif %}
+            </div>
+            {% else %}<span class="small muted">—</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><div class="empty-icon">▣</div><strong>Belum ada artefak firmware</strong>Unggah image aplikasi ESP-IDF yang telah dibangun untuk tiap jenis perangkat.</div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Job OTA terbaru</h2><p class="card-sub">Klik job untuk melihat riwayat transisi, manifest, dan error.</p></div>
+    <a class="btn btn-ghost btn-sm" href="/ota">Semua job</a>
+  </div>
+  {% if has_jobs %}
+  <div class="table-wrap">
+    <table class="table compact">
+      <thead><tr><th>Target</th><th>Artefak</th><th>Status</th><th>Progres</th><th>Diperbarui</th><th></th></tr></thead>
+      <tbody>
+        {% for j in jobs %}
+        <tr>
+          <td><a href="/ota/{{ j.id }}"><strong>{{ j.target_name }}</strong></a><span class="sub">{{ j.kind_short }} · {{ j.pair_name }} · percobaan {{ j.attempt }}</span></td>
+          <td class="mono">v{{ j.version }}<span class="sub hash">job {{ j.short_id }}</span></td>
+          <td><span class="badge {{ j.badge_class }}">{{ j.state_label }}</span>{% if j.error.is_some() %}<span class="sub mono">{{ j.error.as_ref().unwrap() }}</span>{% endif %}{% if j.defer_reason.is_some() %}<span class="sub">⏳ {{ j.defer_reason.as_ref().unwrap() }}</span>{% endif %}</td>
+          <td><div class="job-progress"><div class="between"><span>{{ j.progress }}%</span><span>{{ j.bytes_text }}</span></div><div class="progress progress-sm"><div class="progress-bar {{ j.progress_class }}" style="width: {{ j.progress }}%"></div></div></div></td>
+          <td class="small muted">{{ j.updated_short }}</td>
+          <td class="actions"><a class="btn btn-secondary btn-sm" href="/ota/{{ j.id }}">Detail</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>Belum ada job OTA</strong>Job muncul setelah deployment dijadwalkan.</div>
+  {% endif %}
+</section>
+{% endblock %}

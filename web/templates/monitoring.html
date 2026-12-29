@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Tampilan monitoring panel 3 fasa mengikuti dashboard Grafana `gedungCv3` — ringkasan, power quality, beban, energi, dan profil beban.</p>{% endblock %}
+{% block topbar_actions %}
+<a class="btn btn-secondary btn-sm" href="/settings/influx">Kelola Bucket</a>
+{% endblock %}
+{% block content %}
+{% if !has_profile %}
+<div class="card">
+  <div class="empty">
+    <div class="empty-icon">∿</div>
+    <strong>Belum ada profil InfluxDB aktif</strong>
+    Pilih atau buat profil InfluxDB agar data panel dapat ditampilkan.
+    <div class="mt-16"><a class="btn btn-primary" href="/settings/influx">Buka Konfigurasi InfluxDB</a></div>
+  </div>
+</div>
+{% else %}
+{% if query_error.is_some() %}
+<div class="banner banner-warn" role="status"><span class="banner-icon">!</span><div>{{ query_error.as_ref().unwrap() }}</div></div>
+{% endif %}
+
+<div class="card mb-16">
+  <div class="card-body between">
+    <div>
+      <div class="eyebrow">Sumber data aktif</div>
+      <div class="inline mt-8">
+        <strong>{{ profile_name }}</strong>
+        <span class="muted">→ panel</span>
+        <span class="chip mono">{{ selected_panel }}</span>
+        <span class="muted">· bucket</span>
+        <span class="chip mono">{{ selected_bucket }}</span>
+        {% if selected_bucket != active_bucket %}<span class="badge warn">Membaca bucket riwayat, bukan bucket tulis aktif ({{ active_bucket }})</span>{% endif %}
+      </div>
+      <div class="small muted mt-8">{{ selected_range_note }}</div>
+    </div>
+    <div class="stack" style="gap:10px; align-items:flex-end">
+      <form method="get" action="/monitoring" class="toolbar filters">
+        <label class="inline small muted" for="panel">Panel</label>
+        <select id="panel" name="panel" data-auto-submit>
+          {% for p in panels %}<option value="{{ p.value }}" {% if p.selected %}selected{% endif %}>{{ p.label }}</option>{% endfor %}
+        </select>
+        <label class="inline small muted" for="bucket">Bucket</label>
+        <select id="bucket" name="bucket" data-auto-submit>
+          {% for b in buckets %}<option value="{{ b.name }}" {% if b.selected %}selected{% endif %}>{{ b.label }}</option>{% endfor %}
+        </select>
+        <label class="inline small muted" for="range">Periode</label>
+        <select id="range" name="range" data-auto-submit>
+          {% for r in range_options %}<option value="{{ r.value }}" {% if r.selected %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
+        </select>
+        <noscript><button class="btn btn-secondary btn-sm" type="submit">Tampilkan</button></noscript>
+      </form>
+      <div class="inline">
+        <span class="small muted">Terakhir: {{ updated_at }}</span>
+        {% if grafana_url.is_some() %}<a class="btn btn-primary btn-sm" href="{{ grafana_url.as_ref().unwrap() }}" target="_blank" rel="noopener">Buka di Grafana</a>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-16">
+  <div class="card-body between">
+    <div>
+      <div class="eyebrow">Panel terpilih</div>
+      <strong style="font-size:17px">{{ selected_panel_label }}</strong>
+      <div class="small muted mt-8">Site <span class="mono">{{ selected_site }}</span> · Gateway <span class="mono">{{ selected_gateway }}</span> · update {{ updated_at }}</div>
+    </div>
+    <div class="hero-meta" style="gap:22px">
+      <div><small class="muted">Perangkat</small><strong><span class="badge {% if panel_online %}ok{% else %}muted{% endif %}">{% if panel_online %}Online{% else %}Offline{% endif %}</span></strong></div>
+      <div><small class="muted">Kelistrikan</small><strong><span class="badge {{ panel_power_class }}">{{ panel_power_label }}</span></strong><div class="small muted">{{ panel_power_detail }}</div></div>
+      <div><small class="muted">Kapasitas</small><strong>{{ panel_capacity }}</strong></div>
+      <div><small class="muted">Terakhir terlihat</small><strong>{{ panel_last_seen }}</strong></div>
+    </div>
+  </div>
+</div>
+
+<div class="section-head">
+  <div><h2>1. Summary</h2><p>Ringkasan kondisi kelistrikan panel, beban, kualitas daya, dan ketersediaan pasokan.</p></div>
+</div>
+<div class="monitoring-stats mb-24">
+  {% for s in dashboard.summary_stats %}
+  <article class="card stat-card tone-{{ s.tone }}">
+    <div class="stat-top"><span class="stat-label">{{ s.label }}</span></div>
+    <div class="stat-value {% if s.big_text %}status-text{% endif %}">{{ s.value }}{% if !s.unit.is_empty() %}<small>{{ s.unit }}</small>{% endif %}</div>
+    {% if let Some(w) = s.bar_width %}
+    <div class="gauge-track"><span class="gauge-fill {{ s.bar_class }}" style="width: {{ w }}%"></span></div>
+    {% endif %}
+    <div class="stat-sub">{{ s.sub }}</div>
+  </article>
+  {% endfor %}
+</div>
+
+<div class="section-head">
+  <div><h2>2. Power Quality</h2><p>Tegangan, frekuensi, arus netral, THD, dan unbalance fasa.</p></div>
+</div>
+<div class="grid grid-2 mb-24">
+  {% for c in dashboard.quality_charts %}
+  <article class="card">
+    <div class="card-head bordered">
+      <div><h3 class="card-title">{{ c.title }}</h3><p class="card-sub">{{ c.subtitle }}</p></div>
+      <span class="badge info no-dot">{{ c.badge }}</span>
+    </div>
+    <div class="card-body">
+      {% if c.chart.has_data %}
+      <div class="chart-box">{{ c.chart.svg|safe }}</div>
+      <div class="chart-legend">
+        {% for l in c.chart.legends %}<span><i class="legend-swatch" style="background: {{ l.color }}"></i>{{ l.label }} <strong>{{ l.latest }}</strong></span>{% endfor %}
+      </div>
+      {% else %}
+      <div class="empty"><strong>Belum ada data</strong>{{ c.empty_text }}</div>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+
+<div class="section-head">
+  <div><h2>3. Load</h2><p>Daya total, daya per fasa, arus fasa, power factor, beban terhadap kapasitas, dan peak demand per jam.</p></div>
+</div>
+<div class="grid grid-2 mb-24">
+  {% for c in dashboard.load_charts %}
+  <article class="card">
+    <div class="card-head bordered">
+      <div><h3 class="card-title">{{ c.title }}</h3><p class="card-sub">{{ c.subtitle }}</p></div>
+      <span class="badge info no-dot">{{ c.badge }}</span>
+    </div>
+    <div class="card-body">
+      {% if c.chart.has_data %}
+      <div class="chart-box">{{ c.chart.svg|safe }}</div>
+      <div class="chart-legend">
+        {% for l in c.chart.legends %}<span><i class="legend-swatch" style="background: {{ l.color }}"></i>{{ l.label }} <strong>{{ l.latest }}</strong></span>{% endfor %}
+      </div>
+      {% else %}
+      <div class="empty"><strong>Belum ada data</strong>{{ c.empty_text }}</div>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+
+<div class="section-head">
+  <div><h2>4. Energi, Biaya &amp; Profil Beban</h2><p>Konsumsi energi, estimasi biaya, peak demand, load factor, dan profil beban per jam (WIB).</p></div>
+</div>
+<div class="monitoring-stats mb-16">
+  {% for s in dashboard.energy_stats %}
+  <article class="card stat-card tone-{{ s.tone }}">
+    <div class="stat-top"><span class="stat-label">{{ s.label }}</span></div>
+    <div class="stat-value">{{ s.value }}{% if !s.unit.is_empty() %}<small>{{ s.unit }}</small>{% endif %}</div>
+    <div class="stat-sub">{{ s.sub }}</div>
+  </article>
+  {% endfor %}
+</div>
+<div class="grid grid-2 mb-24">
+  {% for c in dashboard.energy_charts %}
+  <article class="card">
+    <div class="card-head bordered">
+      <div><h3 class="card-title">{{ c.title }}</h3><p class="card-sub">{{ c.subtitle }}</p></div>
+      <span class="badge info no-dot">{{ c.badge }}</span>
+    </div>
+    <div class="card-body">
+      {% if c.chart.has_data %}
+      <div class="chart-box">{{ c.chart.svg|safe }}</div>
+      <div class="chart-legend">
+        {% for l in c.chart.legends %}<span><i class="legend-swatch" style="background: {{ l.color }}"></i>{{ l.label }} <strong>{{ l.latest }}</strong></span>{% endfor %}
+      </div>
+      {% else %}
+      <div class="empty"><strong>Belum ada data</strong>{{ c.empty_text }}</div>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+
+<div class="card mb-24">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Ringkasan Harian</h2><p class="card-sub">Agregasi per hari WIB dari periode terpilih — paritas dengan tabel laporan mingguan Grafana.</p></div>
+    <span class="badge info no-dot">{{ dashboard.daily_rows.len() }} hari</span>
+  </div>
+  {% if dashboard.has_daily_rows %}
+  <div class="table-wrap">
+    <table class="table compact">
+      <thead>
+        <tr><th>Tanggal</th><th>Energi (kWh)</th><th>Biaya</th><th>Rata-rata (kW)</th><th>Peak (kW)</th><th>Load Factor</th><th>Peak vs Kapasitas</th><th>PF avg</th><th>PF min</th><th>V avg</th><th>V min</th><th>V max</th><th>Arus max (A)</th></tr>
+      </thead>
+      <tbody>
+        {% for r in dashboard.daily_rows %}
+        <tr>
+          <td class="mono">{{ r.date }}</td>
+          <td class="num">{{ r.energy }}</td>
+          <td class="num">{{ r.cost }}</td>
+          <td class="num">{{ r.avg_kw }}</td>
+          <td class="num">{{ r.peak_kw }}</td>
+          <td class="num">{{ r.load_factor }}</td>
+          <td class="num">{{ r.load_pct }}</td>
+          <td class="num">{{ r.pf_avg }}</td>
+          <td class="num">{{ r.pf_min }}</td>
+          <td class="num">{{ r.v_avg }}</td>
+          <td class="num">{{ r.v_min }}</td>
+          <td class="num">{{ r.v_max }}</td>
+          <td class="num">{{ r.max_i }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="card-body"><div class="empty"><strong>Belum ada ringkasan harian</strong>Data akan muncul setelah telemetri panel tersimpan di bucket ini.</div></div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Status alert gedung</h2><p class="card-sub">Status terakhir yang diterima dari node alert (sumber gedung untuk pemadaman listrik).</p></div>
+  </div>
+  {% if has_nodes %}
+  <div class="list">
+    {% for n in nodes %}
+    <div class="list-item">
+      <div class="list-main">
+        <div class="list-title"><a href="{{ n.href }}">{{ n.name }}</a><span class="badge {{ n.status_class }}">{{ n.status_label }}</span></div>
+        <div class="list-sub"><span class="mono">{{ n.node_id }}</span> · {{ n.pair_name }} · terakhir {{ n.last_seen }}</div>
+      </div>
+      {% if n.has_battery %}
+      <span class="battery {{ n.battery_class }}" title="Baterai node"><span class="battery-shell"><span class="battery-fill" style="width: {{ n.battery_width }}%"></span></span>{{ n.battery_text }}</span>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty"><strong>Belum ada node alert</strong>Node alert Gedung A/B akan tampil di sini setelah terdaftar dan mengirim data.</div>
+  {% endif %}
+</div>
+
+<div class="banner banner-info mt-24" role="note">
+  <span class="banner-icon">i</span>
+  <div>Tampilan ini mengikuti panel-panel dashboard Grafana <strong>gedungCv3</strong> (skala beban daya sudah dikoreksi 1/10) untuk panel dan bucket yang dipilih, tanpa mengubah tujuan penulisan aktif. <strong>Riwayat di bucket lama tidak dipindahkan otomatis.</strong></div>
+</div>
+{% endif %}
+{% endblock %}

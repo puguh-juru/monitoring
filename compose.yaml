@@ -1,0 +1,118 @@
+# Production-shaped Compose deployment for powerd.
+# Runtime MQTT/InfluxDB settings are managed in the UI after first boot.
+# Provide real secrets via Docker secrets or an uncommitted .env (see .env.example).
+name: power-monitoring
+
+services:
+  powerd:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: power-monitoring-rust:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      APP_ENV: production
+      BIND_ADDR: 0.0.0.0:8080
+      WEB_DIR: /app/web
+      ARTIFACT_DIR: /data/artifacts
+      DATABASE_URL: postgres://powerd:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/powerd
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-http://localhost:3000}
+      GRAFANA_INFLUX_DS_UID: ${GRAFANA_INFLUX_DS_UID:-afyl7prff3mkgb}
+      GRAFANA_PANEL_DASHBOARD_UID: ${GRAFANA_PANEL_DASHBOARD_UID:-gedungCv3}
+      GRAFANA_PANEL_DASHBOARD_SLUG: ${GRAFANA_PANEL_DASHBOARD_SLUG:-gedung-c-v3-power-monitoring}
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
+      RUST_LOG: info,sqlx=warn,rumqttc=warn,tower_http=warn
+    ports:
+      - "${POWERD_BIND:-127.0.0.1:8080}:8080"
+    volumes:
+      - artifacts:/data/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/readyz"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: powerd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: powerd
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U powerd -d powerd"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+
+  # Optional bundled observability stack. Disable with: docker compose --profile bundled ...
+  # or simply leave the profile off when using external MQTT/InfluxDB/Grafana.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    profiles: ["bundled"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./deploy/mosquitto/password_file:/mosquitto/config/password_file:ro
+      - ./deploy/mosquitto/acl_file:/mosquitto/config/acl_file:ro
+      - mosquitto_data:/mosquitto/data
+
+  influxdb:
+    image: influxdb:2.7-alpine
+    profiles: ["bundled"]
+    restart: unless-stopped
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER:-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD:?set INFLUX_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG:-powermeter-org}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET:-powermeter-bucket}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN:?set INFLUX_TOKEN}
+    ports:
+      - "127.0.0.1:8086:8086"
+    volumes:
+      - influxdata:/var/lib/influxdb2
+      - influxconfig:/etc/influxdb2
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2
+    profiles: ["bundled"]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      INFLUX_ORG: ${INFLUX_ORG:-powermeter-org}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-powermeter-bucket}
+      INFLUX_TOKEN: ${INFLUX_TOKEN:?set INFLUX_TOKEN}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      - influxdb
+
+volumes:
+  pgdata:
+  artifacts:
+  mosquitto_data:
+  influxdata:
+  influxconfig:
+  grafanadata:

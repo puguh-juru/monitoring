@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">{{ kind_label }} · {{ pair_name }} · {{ site_name }}</p>{% endblock %}
+{% block topbar_actions %}
+<a class="btn btn-ghost btn-sm" href="{{ back_href }}">← {{ back_label }}</a>
+{% if grafana_url.is_some() %}<a class="btn btn-primary btn-sm" href="{{ grafana_url.as_ref().unwrap() }}" target="_blank" rel="noopener">Buka Grafana</a>{% endif %}
+<a class="btn btn-secondary btn-sm" href="/ota">Riwayat OTA</a>
+{% endblock %}
+{% block content %}
+<section class="card hero-card mb-24">
+  <div class="hero-body">
+    <div>
+      <div class="eyebrow">{{ kind_label }} · config rev {{ config_revision }} · FW {{ firmware }}</div>
+      <h2>{{ entity_name }}</h2>
+      <p>{{ pair_name }} · {{ site_name }} · MAC <span class="mono">{{ mac }}</span></p>
+    </div>
+    <div class="hero-meta">
+      <div><small>Status</small><strong><span class="badge {{ badge_class }}">{{ status_label }}</span></strong></div>
+      <div><small>Firmware</small><strong>{{ firmware }} <span style="opacity:.6">({{ version_code }})</span></strong></div>
+      <div><small>Terakhir terlihat</small><strong>{{ last_seen_ago }}</strong></div>
+      {% if has_battery %}<div><small>Baterai</small><strong>{{ battery_text }}</strong></div>{% endif %}
+      {% if has_power %}<div><small>Status PLN</small><strong><span class="badge {{ power_class }}">{{ power_label }}</span></strong></div>{% endif %}
+    </div>
+  </div>
+  <div class="hero-deco"></div>
+</section>
+
+<div class="detail-grid">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Konfigurasi perangkat</h2>
+          <p class="card-sub">Basis: revisi {{ latest_config_rev }}. Setiap pengiriman membuat revisi baru; perangkat harus mengonfirmasi (ACK) sebelum dianggap diterapkan.</p>
+        </div>
+        <span class="badge info no-dot">{{ kind_short }}</span>
+      </div>
+      <div class="card-body">
+        {% if !user.can_operate %}
+        <div class="banner banner-info"><span class="banner-icon">i</span><div>Peran Anda hanya dapat melihat. Operator atau administrator diperlukan untuk mengirim konfigurasi.</div></div>
+        {% endif %}
+        <form method="post" action="{{ action_url }}" data-confirm="Kirim konfigurasi ini ke perangkat? Perangkat akan menerapkan dengan ACK dan rollback bila gagal.">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <div class="config-grid">
+            {% for f in fields %}
+            <div class="config-field {% if f.full %}full{% endif %}">
+              {% if f.input_type == "checkbox" %}
+              <div class="switch-row">
+                <span>{{ f.label }}</span>
+                <input type="checkbox" name="f_{{ f.key }}" id="f_{{ f.key }}" {% if f.checked %}checked{% endif %} {% if !user.can_operate %}disabled{% endif %}>
+              </div>
+              {% else %}
+              <label for="f_{{ f.key }}">{{ f.label }}</label>
+              {% if f.input_type == "select" %}
+              <select name="f_{{ f.key }}" id="f_{{ f.key }}" {% if !user.can_operate %}disabled{% endif %}>
+                {% for o in f.options %}<option value="{{ o.value }}" {% if o.selected %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+              </select>
+              {% else if f.input_type == "number" %}
+              <input type="number" name="f_{{ f.key }}" id="f_{{ f.key }}" value="{{ f.value }}" step="{{ f.step }}" placeholder="{{ f.placeholder }}" {% if !user.can_operate %}disabled{% endif %}>
+              {% else if f.input_type == "password" %}
+              <input type="password" name="f_{{ f.key }}" id="f_{{ f.key }}" value="" placeholder="{{ f.placeholder }}" autocomplete="new-password" {% if !user.can_operate %}disabled{% endif %}>
+              {% else %}
+              <input type="text" name="f_{{ f.key }}" id="f_{{ f.key }}" value="{{ f.value }}" placeholder="{{ f.placeholder }}" {% if !user.can_operate %}disabled{% endif %}>
+              {% endif %}
+              {% endif %}
+              <small class="help">{{ f.help }}</small>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" {% if !user.can_operate %}disabled{% endif %}>Kirim konfigurasi</button>
+            <span class="small muted">Tidak ada perubahan yang langsung diterapkan tanpa ACK perangkat.</span>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Riwayat konfigurasi</h2>
+          <p class="card-sub">20 assignment terakhir untuk target ini. Nilai rahasia selalu disamarkan.</p>
+        </div>
+      </div>
+      {% if has_assignments %}
+      <div class="card-body stack" style="gap:12px">
+        {% for c in assignments %}
+        <details class="card" style="box-shadow:none">
+          <summary style="padding:12px 14px; cursor:pointer; list-style:none" class="between">
+            <span class="inline"><strong>Revisi r{{ c.revision }}</strong><span class="badge {{ c.badge_class }}">{{ c.status_label }}</span>{% if c.reason.is_some() %}<span class="small muted">{{ c.reason.as_ref().unwrap() }}</span>{% endif %}</span>
+            <span class="small muted">{{ c.created }}</span>
+          </summary>
+          <div style="padding:0 14px 14px">
+            {% if !c.note.is_empty() %}<p class="small muted mb-12">Catatan: {{ c.note }}</p>{% endif %}
+            <pre class="code-block">{{ c.config_pretty }}</pre>
+          </div>
+        </details>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty"><strong>Belum ada riwayat konfigurasi</strong>Konfigurasi pertama yang dikirim akan tercatat di sini.</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="stack sticky-side">
+    <section class="card">
+      <div class="card-head bordered"><h2 class="card-title">Identitas &amp; kesehatan</h2></div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Peran</dt><dd>{{ kind_label }}</dd>
+          <dt>Gateway pair</dt><dd>{{ pair_name }}</dd>
+          <dt>Situs</dt><dd>{{ site_name }}</dd>
+          <dt>Hardware</dt><dd class="mono">{{ hardware }}</dd>
+          <dt>MAC</dt><dd class="mono">{{ mac }}</dd>
+          <dt>Terakhir terlihat</dt><dd>{{ last_seen_full }}</dd>
+          {% if has_battery %}<dt>Baterai</dt><dd><span class="battery {{ battery_class }}"><span class="battery-shell"><span class="battery-fill" style="width: {{ battery_width }}%"></span></span>{{ battery_text }}</span></dd>{% endif %}
+          {% if has_power %}<dt>Status PLN</dt><dd><span class="badge {{ power_class }}">{{ power_label }}</span></dd>{% endif %}
+          {% if kind == "node-panel" %}<dt>Panel ID</dt><dd>{% if panel_id_input.is_empty() %}—{% else %}{{ panel_id_input }}{% endif %}</dd>
+          <dt>Kapasitas</dt><dd>{% if capacity_kva_input.is_empty() %}—{% else %}{{ capacity_kva_input }} kVA{% endif %}</dd>
+          <dt>Tarif</dt><dd>{% if tariff_input.is_empty() %}—{% else %}Rp {{ tariff_input }} / kWh{% endif %}</dd>{% endif %}
+        </dl>
+        <hr class="divider">
+        <div class="eyebrow mb-12">State terakhir dari perangkat</div>
+        <pre class="code-block">{{ state_pretty }}</pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head bordered"><h2 class="card-title">Konfigurasi tersimpan terakhir</h2></div>
+      <div class="card-body">
+        <pre class="code-block">{{ config_pretty }}</pre>
+      </div>
+    </section>
+
+    <div class="review-note">{{ local_only_note }}</div>
+
+    {% if is_node && user.can_operate %}
+    <section class="card">
+      <div class="card-head bordered">
+        <div><h2 class="card-title">Metadata node</h2><p class="card-sub">Kapasitas dan tarif dapat diubah kapan saja; link Grafana &amp; laporan memakai nilai terbaru.</p></div>
+      </div>
+      <div class="card-body">
+        <form method="post" action="/nodes/{{ entity_id }}/metadata">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <div class="form-grid" style="grid-template-columns:1fr">
+            <label class="field"><span>Nama tampilan</span><input type="text" name="name" value="{{ entity_name }}" required></label>
+            {% if kind == "node-panel" %}
+            <div class="form-grid" style="gap:12px">
+              <label class="field"><span>panel_id (1–65535)</span><input type="number" name="panel_id" value="{{ panel_id_input }}" min="1" max="65535" required></label>
+              <label class="field"><span>Kapasitas (kVA)</span><input type="number" name="capacity_kva" value="{{ capacity_kva_input }}" min="0.1" step="0.1" required></label>
+            </div>
+            <label class="field"><span>Tarif (Rp/kWh)</span><input type="number" name="tariff" value="{{ tariff_input }}" min="0" step="0.1" required></label>
+            <p class="help">Tag <span class="code-inline">panel</span> pada Influx adalah Node ID yang diisi saat enrollment (mis. <span class="code-inline">PANEL-02</span>). Nilai kapasitas &amp; tarif diteruskan ke URL dashboard.</p>
+            {% endif %}
+          </div>
+          <div class="form-actions"><button class="btn btn-secondary btn-block" type="submit">Simpan metadata</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head bordered"><h2 class="card-title">Arsipkan node</h2></div>
+      <div class="card-body">
+        <p class="small muted mb-12">Node yang diarsipkan hilang dari daftar aktif dan tidak dapat dijadwalkan OTA, tetapi riwayat audit dan telemetri tetap tersimpan. Untuk mengganti perangkat, arsipkan lalu daftarkan node baru dengan ID/MAC yang sesuai.</p>
+        <form method="post" action="/nodes/{{ entity_id }}/archive" data-confirm="Arsipkan node ini? Tindakan ini membutuhkan konfirmasi.">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <button class="btn btn-soft-danger btn-sm" type="submit">Arsipkan node</button>
+        </form>
+      </div>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

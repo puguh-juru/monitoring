@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Jejak audit aktivitas keamanan, konfigurasi, koneksi, dan OTA. Nilai rahasia tidak pernah dicatat.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Audit log</h2><p class="card-sub">200 kejadian terbaru. Detail ditampilkan dalam JSON satu baris agar mudah dicari.</p></div>
+    <span class="badge info no-dot">{{ entries.len() }} kejadian</span>
+  </div>
+  {% if has_entries %}
+  <div class="table-wrap">
+    <table class="table compact">
+      <thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>Entitas</th><th>Detail</th><th>IP</th></tr></thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td class="small muted" style="white-space:nowrap">{{ e.created }}</td>
+          <td>{{ e.actor }}</td>
+          <td><span class="chip mono">{{ e.action }}</span></td>
+          <td class="small">{{ e.entity }}</td>
+          <td><span class="mono-wrap muted">{{ e.detail_pretty }}</span></td>
+          <td class="small muted mono">{{ e.ip }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><strong>Belum ada catatan audit</strong>Aktivitas pengguna dan perangkat akan tercatat di sini.</div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">{{ job.kind_label }} · {{ job.target_name }} · {{ job.pair_name }}</p>{% endblock %}
+{% block topbar_actions %}
+<a class="btn btn-ghost btn-sm" href="/ota">← Riwayat OTA</a>
+{% endblock %}
+{% block content %}
+<section class="card hero-card mb-24">
+  <div class="hero-body">
+    <div>
+      <div class="eyebrow">Job {{ job.short_id }} · percobaan {{ job.attempt }} · deployment {{ deployment_name }}</div>
+      <h2>{{ job.target_name }} → v{{ job.version }}</h2>
+      <p>{{ job.kind_label }} · pair {{ job.pair_name }} · dibuat {{ job.created }}</p>
+    </div>
+    <div class="hero-meta">
+      <div><small>Status job</small><strong><span class="badge {{ job.badge_class }}">{{ job.state_label }}</span></strong></div>
+      <div><small>Progres</small><strong>{{ job.progress }}% · {{ job.bytes_text }}</strong></div>
+      <div><small>Status deployment</small><strong><span class="badge {{ deployment_badge_class }}">{{ deployment_status_label }}</span></strong></div>
+      <div><small>Kebijakan</small><strong>maks {{ max_attempts }}× · jeda bila {{ failure_threshold }} gagal</strong></div>
+    </div>
+  </div>
+  <div class="hero-deco"></div>
+</section>
+
+{% if is_admin %}
+<div class="card mb-24">
+  <div class="card-body between">
+    <div>
+      <strong>Tindakan operator</strong>
+      <p class="small muted">Pembatalan hanya untuk job queued/offered. Proses flash yang sudah berjalan tidak dihentikan paksa untuk menghindari kerusakan.</p>
+    </div>
+    <div class="btn-row">
+      {% if job.can_cancel %}
+      <form method="post" action="/ota/{{ job.id }}/cancel" class="inline-form" data-confirm="Batalkan job OTA ini?">
+        <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+        <button class="btn btn-soft-danger btn-sm" type="submit">Batalkan job</button>
+      </form>
+      {% endif %}
+      {% if job.can_retry %}
+      <form method="post" action="/ota/{{ job.id }}/retry" class="inline-form" data-confirm="Jadwalkan ulang job ini? Pastikan penyebab kegagalan sudah diperbaiki.">
+        <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+        <button class="btn btn-primary btn-sm" type="submit">Coba ulang</button>
+      </form>
+      {% endif %}
+      {% if !job.can_cancel && !job.can_retry %}<span class="small muted">Tidak ada tindakan manual untuk status ini.</span>{% endif %}
+    </div>
+  </div>
+  {% if job.error.is_some() %}<div class="card-foot" style="color:var(--red-700)">Kode error terakhir: <span class="mono">{{ job.error.as_ref().unwrap() }}</span></div>{% endif %}
+  {% if job.defer_reason.is_some() %}<div class="card-foot">Alasan penundaan terakhir: <span class="mono">{{ job.defer_reason.as_ref().unwrap() }}</span> — job tetap di antrean dan dicoba lagi pada jendela berikutnya.</div>{% endif %}
+</div>
+{% endif %}
+
+<div class="detail-grid">
+  <section class="card">
+    <div class="card-head bordered">
+      <div><h2 class="card-title">Linimasa job</h2><p class="card-sub">Semua transisi state dicatat dengan waktu WIB. Urutan terbaru di atas.</p></div>
+      <span class="badge info no-dot">{{ events.len() }} kejadian</span>
+    </div>
+    <div class="card-body">
+      {% if has_events %}
+      <ol class="timeline">
+        {% for e in events %}
+        <li class="{{ e.badge_class }}">
+          <div class="tl-head"><span class="badge {{ e.badge_class }}">{{ e.state_label }}</span><time>{{ e.created }}</time></div>
+          <p>{{ e.message }}</p>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <div class="empty">Belum ada kejadian tercatat.</div>
+      {% endif %}
+    </div>
+  </section>
+
+  <aside class="stack sticky-side">
+    <section class="card">
+      <div class="card-head bordered"><h2 class="card-title">Artefak</h2></div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Jenis</dt><dd>{{ artifact.kind_label }}</dd>
+          <dt>Versi</dt><dd><span class="mono">v{{ artifact.version }}</span> · code {{ artifact.version_code }}</dd>
+          <dt>Hardware</dt><dd>{{ artifact.hardware_model }} {{ artifact.hardware_revision }}</dd>
+          <dt>Ukuran</dt><dd>{{ artifact.size_text }}</dd>
+          <dt>SHA-256</dt><dd class="mono-wrap">{{ artifact.sha_full }}</dd>
+          <dt>Key ID</dt><dd><span class="mono">{{ artifact.key_id }}</span></dd>
+          <dt>Status artefak</dt><dd><span class="badge {{ artifact.badge_class }}">{{ artifact.status_label }}</span></dd>
+        </dl>
+        {% if !artifact.release_notes.is_empty() %}<hr class="divider"><div class="eyebrow mb-12">Catatan rilis</div><p class="small">{{ artifact.release_notes }}</p>{% endif %}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head bordered"><h2 class="card-title">Manifest bertanda tangan</h2></div>
+      <div class="card-body">
+        <pre class="code-block">{{ manifest_pretty }}</pre>
+        <p class="help mt-12">Perangkat memverifikasi signature Ed25519 manifest ini dan SHA-256 image sebelum menandai slot boot baru. Backend hanya menandai <em>healthy</em> setelah perangkat mengonfirmasi trial boot.</p>
+      </div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

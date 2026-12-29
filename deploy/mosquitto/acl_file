@@ -1,0 +1,29 @@
+# Development/test ACLs. Production brokers should limit each gateway to its own
+# pm/<site>/<gateway>/# subtree and give the backend read-only access to events.
+
+user powerd
+topic write healthcheck
+topic read power meter/data
+topic read alert pemadaman/gedung
+topic read pm/+/+/telemetry
+topic read pm/+/+/alert
+topic read pm/+/+/status
+topic read pm/+/+/event
+topic read pm/+/+/config/ack
+topic read pm/+/+/ota/progress
+topic write pm/+/+/cmd/config
+topic write pm/+/+/cmd/ota
+topic write pm/+/+/cmd/reboot
+
+user sim-gateway
+topic write power meter/data
+topic write alert pemadaman/gedung
+topic write pm/+/+/telemetry
+topic write pm/+/+/alert
+topic write pm/+/+/status
+topic write pm/+/+/event
+topic write pm/+/+/config/ack
+topic write pm/+/+/ota/progress
+topic read pm/+/+/cmd/config
+topic read pm/+/+/cmd/ota
+topic read pm/+/+/cmd/reboot

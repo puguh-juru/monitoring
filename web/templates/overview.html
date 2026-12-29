@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Ringkasan kondisi armada, koneksi data, dan pembaruan firmware.</p>{% endblock %}
+{% block topbar_actions %}
+<a class="btn btn-secondary btn-sm" href="/gateways">Lihat Gateway</a>
+<a class="btn btn-primary btn-sm" href="/firmware">Firmware &amp; OTA</a>
+{% endblock %}
+{% block content %}
+<section class="grid grid-4" aria-label="Statistik utama">
+  <article class="card stat-card tone-info">
+    <div class="stat-top">
+      <span class="stat-label">Gateway aktif</span>
+      <span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v5H3V6a1 1 0 0 1 1-1Zm-1 8h18v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5Z"/></svg></span>
+    </div>
+    <div class="stat-value">{{ gw_online }}<small>/ {{ gw_total }} unit</small></div>
+    <div class="stat-sub">Gateway 2 (uplink) dan Gateway 1 (radio) yang melapor online.</div>
+  </article>
+  <article class="card stat-card tone-ok">
+    <div class="stat-top">
+      <span class="stat-label">Node aktif</span>
+      <span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M7 8a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h1V8Zm2 3h6V8a3 3 0 0 0-6 0v3Z"/></svg></span>
+    </div>
+    <div class="stat-value">{{ node_online }}<small>/ {{ node_total }} node</small></div>
+    <div class="stat-sub">Panel 3 fasa dan alert gedung yang terlihat dalam jendela presence.</div>
+  </article>
+  <article class="card stat-card {% if outages > 0 %}tone-danger{% else %}tone-muted{% endif %}">
+    <div class="stat-top">
+      <span class="stat-label">Gedung padam</span>
+      <span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2Z"/></svg></span>
+    </div>
+    <div class="stat-value">{{ outages }}<small>node</small></div>
+    <div class="stat-sub">Berdasarkan `power_status = 0` terakhir yang dilaporkan node alert.</div>
+  </article>
+  <article class="card stat-card {% if ota_failed_24 > 0 %}tone-danger{% else if ota_running > 0 %}tone-warn{% else %}tone-info{% endif %}">
+    <div class="stat-top">
+      <span class="stat-label">OTA berjalan</span>
+      <span class="stat-icon"><svg viewBox="0 0 24 24"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-4Zm1 5h-2v4H8l4 5v-3h3l-2-6Z"/></svg></span>
+    </div>
+    <div class="stat-value">{{ ota_running }}<small>job aktif</small></div>
+    <div class="stat-sub">{{ ota_failed_24 }} job gagal/rollback dalam 24 jam terakhir.</div>
+  </article>
+</section>
+
+<section class="grid grid-main-side mt-24">
+  <div class="card">
+    <div class="card-head bordered">
+      <div>
+        <h2 class="card-title">Topologi gateway</h2>
+        <p class="card-sub">Gateway 2 menjembatani MQTT ke Gateway 1 lewat UART; Gateway 1 melayani node lewat ESP-NOW.</p>
+      </div>
+      <a class="btn btn-secondary btn-sm" href="/gateways">Semua gateway</a>
+    </div>
+    <div class="card-body">
+      {% if has_pairs %}
+      <div class="pair-grid">
+        {% for p in pairs %}
+        <article class="pair-card card">
+          <div class="pair-head">
+            <div>
+              <h3>{{ p.name }}</h3>
+              <p>{{ p.site_name }} · <span class="mono">{{ p.site_slug }}/{{ p.slug }}</span></p>
+            </div>
+            <div class="inline">
+              {% if p.legacy_source %}<span class="badge info no-dot">Sumber legacy</span>{% endif %}
+              {% if p.ota_busy %}<span class="badge warn">OTA aktif</span>{% endif %}
+            </div>
+          </div>
+          <div class="pair-flow">
+            {% if let Some(u) = p.uplink %}
+            <a class="flow-row" href="{{ u.href }}">
+              <span class="flow-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v5H3V6a1 1 0 0 1 1-1Zm-1 8h18v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5Zm3 2v2h2v-2H6Z"/></svg></span>
+              <span class="flow-main"><strong>{{ u.name }}</strong><small>{{ u.role_tag }} · FW {{ u.firmware }} · rev {{ u.config_revision }}</small></span>
+              <span class="badge {{ u.badge_class }}">{{ u.status_label }}</span>
+            </a>
+            {% endif %}
+            <div class="flow-connector">UART2 · 115200 8N1{% if p.ota_busy %} · sibuk OTA{% endif %}</div>
+            {% if let Some(r) = p.radio %}
+            <a class="flow-row" href="{{ r.href }}">
+              <span class="flow-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 1 9 9h-2a7 7 0 0 0-11.9-5L9 9H3V3l2.6 2.6A9 9 0 0 1 12 3Zm0 18a9 9 0 0 1-9-9h2a7 7 0 0 0 11.9 5L15 15h6v6l-2.6-2.6A9 9 0 0 1 12 21Z"/></svg></span>
+              <span class="flow-main"><strong>{{ r.name }}</strong><small>{{ r.role_tag }} · FW {{ r.firmware }} · rev {{ r.config_revision }}</small></span>
+              <span class="badge {{ r.badge_class }}">{{ r.status_label }}</span>
+            </a>
+            {% endif %}
+          </div>
+          {% if p.has_nodes %}
+          <div class="node-chips">
+            {% for n in p.nodes %}
+            <a class="node-chip" href="{{ n.href }}" title="{{ n.role_tag }} · {{ n.last_seen_short }}"><span class="dot-status {% if n.online %}on{% endif %}"></span>{{ n.name }}</a>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="small muted mt-12">Belum ada node terdaftar pada pasangan ini.</p>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty"><div class="empty-icon">⌁</div><strong>Belum ada gateway pair</strong>Tambahkan pasangan gateway untuk mulai mengelola armada.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Koneksi data</h2>
+          <p class="card-sub">Status runtime layanan pengumpul data.</p>
+        </div>
+        <span class="badge {% if mqtt_connected %}ok{% else %}danger{% endif %}">{% if mqtt_connected %}Terhubung{% else %}Terputus{% endif %}</span>
+      </div>
+      <div class="card-body stack" style="gap:14px">
+        <dl class="kv">
+          <dt>Profil MQTT</dt>
+          <dd>{{ mqtt_profile }} <span class="muted">· {{ mqtt_detail }}</span></dd>
+          <dt>Profil InfluxDB</dt>
+          <dd>{% if influx_name.is_some() %}{{ influx_name.as_ref().unwrap() }} <span class="muted">→ bucket</span> <span class="code-inline">{{ influx_bucket.as_ref().unwrap() }}</span>{% else %}<span class="muted">Belum ada profil aktif</span>{% endif %}</dd>
+          <dt>Antrean outbox</dt>
+          <dd><strong>{{ outbox_total }}</strong> titik data{% if outbox_alerts > 0 %} <span class="badge danger no-dot">{{ outbox_alerts }} alert</span>{% endif %}</dd>
+          {% if outbox_oldest.is_some() %}<dt>Tertua di antrean</dt><dd>{{ outbox_oldest.as_ref().unwrap() }}</dd>{% endif %}
+          <dt>Dead letter 24 jam</dt>
+          <dd>{% if dead_letters_24 > 0 %}<span class="badge warn">{{ dead_letters_24 }} pesan ditolak</span>{% else %}<span class="muted">Tidak ada</span>{% endif %}</dd>
+        </dl>
+        {% if outbox_last_error.is_some() %}
+        <div class="banner banner-warn mb-0" style="margin-bottom:0"><span class="banner-icon">!</span><div><strong>Kendala tulis terakhir:</strong> {{ outbox_last_error.as_ref().unwrap() }}</div></div>
+        {% endif %}
+        {% if mqtt_last_error.is_some() %}
+        <div class="banner banner-err" style="margin-bottom:0"><span class="banner-icon">!</span><div><strong>Error MQTT:</strong> {{ mqtt_last_error.as_ref().unwrap() }}</div></div>
+        {% endif %}
+        <div class="btn-row">
+          <a class="btn btn-secondary btn-sm" href="/settings/mqtt">Atur MQTT</a>
+          <a class="btn btn-secondary btn-sm" href="/settings/influx">Atur InfluxDB</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Kesiapan fleet</h2>
+          <p class="card-sub">Node membutuhkan firmware v2 untuk OTA dan konfigurasi jarak jauh.</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <ul class="hr-list">
+          <li><span class="badge info no-dot">1</span><div><strong>Gateway 2 v2</strong> — MQTT command, status, config LKG, HTTPS OTA. Flash sekali via USB.</div></li>
+          <li><span class="badge info no-dot">2</span><div><strong>Gateway 1 v2</strong> — framed UART, relay config/OTA, prioritas alert. Flash via USB.</div></li>
+          <li><span class="badge info no-dot">3</span><div><strong>Node panel &amp; alert v2</strong> — penerima ESP-NOW, dual slot, identitas unik. Alert node hanya OTA saat bangun dan baterai cukup.</div></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="grid grid-2 mt-24">
+  <div class="card">
+    <div class="card-head bordered">
+      <div>
+        <h2 class="card-title">Job OTA terbaru</h2>
+        <p class="card-sub">Status perangkat target dan progres transfer.</p>
+      </div>
+      <a class="btn btn-ghost btn-sm" href="/ota">Riwayat lengkap</a>
+    </div>
+    {% if has_jobs %}
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Target</th><th>Versi</th><th>Status</th><th>Progres</th></tr></thead>
+        <tbody>
+          {% for j in jobs %}
+          <tr>
+            <td><a href="/ota/{{ j.id }}"><strong>{{ j.target_name }}</strong></a><span class="sub">{{ j.pair_name }} · percobaan {{ j.attempt }}</span></td>
+            <td class="mono">v{{ j.version }}</td>
+            <td><span class="badge {{ j.badge_class }}">{{ j.state_label }}</span>{% if j.defer_reason.is_some() %}<span class="sub">⏳ {{ j.defer_reason.as_ref().unwrap() }}</span>{% endif %}</td>
+            <td><div class="job-progress"><div class="between"><span>{{ j.progress }}%</span><span>{{ j.bytes_text }}</span></div><div class="progress progress-sm"><div class="progress-bar {{ j.progress_class }}" style="width: {{ j.progress }}%"></div></div></div></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty"><strong>Belum ada job OTA</strong>Unggah firmware dan buat deployment dari halaman Firmware &amp; OTA.</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-head bordered">
+      <div>
+        <h2 class="card-title">Konfigurasi perangkat terbaru</h2>
+        <p class="card-sub">Riwayat assignment dan ACK perangkat.</p>
+      </div>
+    </div>
+    {% if has_configs %}
+    <div class="table-wrap">
+      <table class="table compact">
+        <thead><tr><th>Target</th><th>Revisi</th><th>Status</th><th>Dibuat</th></tr></thead>
+        <tbody>
+          {% for c in configs %}
+          <tr>
+            <td><strong>{{ c.target_name }}</strong><span class="sub">{{ c.kind_label }}</span></td>
+            <td class="mono">r{{ c.revision }}</td>
+            <td><span class="badge {{ c.badge_class }}">{{ c.status_label }}</span>{% if c.reason.is_some() %}<span class="sub">{{ c.reason.as_ref().unwrap() }}</span>{% endif %}</td>
+            <td class="small muted">{{ c.created }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty"><strong>Belum ada konfigurasi dikirim</strong>Buka detail gateway atau node untuk mengirim konfigurasi pertama.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

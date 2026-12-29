@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{{ page_title }} · Power Monitoring</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main-content">Lewati ke konten</a>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
+    <a class="brand" href="/" aria-label="Power Monitoring — Ringkasan">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="32" height="32" role="img"><rect width="32" height="32" rx="9" fill="#006DC4"/><path d="M17.5 5.5 9.5 17.2h5.3l-1.1 9.3 8.8-12.2h-5.6l.6-8.8Z" fill="#fff"/><circle cx="24.5" cy="8" r="2.4" fill="#00D78F"/></svg>
+      </span>
+      <span class="brand-text"><strong>Power Monitoring</strong><small>Supervision Console</small></span>
+    </a>
+
+    <nav class="nav">
+      <div class="nav-label">Operasi</div>
+      <a class="nav-link {% if active == "overview" %}active{% endif %}" href="/">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>
+        <span>Ringkasan</span>
+      </a>
+      <a class="nav-link {% if active == "monitoring" %}active{% endif %}" href="/monitoring">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.2-6.5 4.1 13L15.5 12H21v2h-4.2l-2.9 7-4-12.8L8.6 14H3v-2Z"/></svg>
+        <span>Monitoring</span>
+      </a>
+      <a class="nav-link {% if active == "gateways" %}active{% endif %}" href="/gateways">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v5H3V6a1 1 0 0 1 1-1Zm-1 8h18v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5Zm3 2v2h2v-2H6Zm4 0v2h2v-2h-2Z"/></svg>
+        <span>Gateway</span>
+      </a>
+      <a class="nav-link {% if active == "nodes" %}active{% endif %}" href="/nodes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h1V8Zm2 3h6V8a3 3 0 0 0-6 0v3Zm-1 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>
+        <span>Node</span>
+      </a>
+      <a class="nav-link {% if active == "firmware" %}active{% endif %}" href="/firmware">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-4Zm1 5h-2v4H8l4 5v-3h3l-2-6Z"/></svg>
+        <span>Firmware &amp; OTA</span>
+      </a>
+      <a class="nav-link {% if active == "ota" %}active{% endif %}" href="/ota">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 1 9 9h-2a7 7 0 0 0-11.9-5L9 9H3V3l2.6 2.6A9 9 0 0 1 12 3Zm0 18a9 9 0 0 1-9-9h2a7 7 0 0 0 11.9 5L15 15h6v6l-2.6-2.6A9 9 0 0 1 12 21Z"/></svg>
+        <span>Riwayat OTA</span>
+      </a>
+      <a class="nav-link {% if active == "reports" %}active{% endif %}" href="/reports">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm8 1.5V8h4.5L14 3.5ZM8 12v7h2v-7H8Zm3 2v5h2v-5h-2Zm3-5v10h2V9h-2Z"/></svg>
+        <span>Laporan</span>
+      </a>
+
+      <div class="nav-label">Konfigurasi</div>
+      <a class="nav-link {% if active == "settings_mqtt" %}active{% endif %}" href="/settings/mqtt">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 5l1.7 1a8 8 0 0 1 13.8 0l1.7-1A10 10 0 0 0 12 2Zm0 4a6 6 0 0 0-5.2 3l1.7 1a4 4 0 0 1 7 0l1.7-1A6 6 0 0 0 12 6Zm0 4a2 2 0 0 0-2 2c0 .7.4 1.4 1 1.7V21h2v-7.3c.6-.3 1-1 1-1.7a2 2 0 0 0-2-2Z"/></svg>
+        <span>Koneksi MQTT</span>
+      </a>
+      <a class="nav-link {% if active == "settings_influx" %}active{% endif %}" href="/settings/influx">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c0-1.7 3.6-3 8-3s8 1.3 8 3v14c0 1.7-3.6 3-8 3s-8-1.3-8-3V5Zm2 1c.8.6 3.1 1 6 1s5.2-.4 6-1c-.8-.6-3.1-1-6-1s-5.2.4-6 1Zm0 3.2V12c.8.6 3.1 1 6 1s5.2-.4 6-1V9.2c-1.5.6-3.7.8-6 .8s-4.5-.2-6-.8Zm0 6V18c.8.6 3.1 1 6 1s5.2-.4 6-1v-2.8c-1.5.6-3.7.8-6 .8s-4.5-.2-6-.8Z"/></svg>
+        <span>InfluxDB &amp; Bucket</span>
+      </a>
+      <a class="nav-link {% if active == "settings_telegram" %}active{% endif %}" href="/settings/telegram">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 3.6 2.9 10.8c-1 .4-1 1.8.1 2.1l4.7 1.4 1.8 5.5c.3.9 1.4 1.1 2 .4l2.5-2.7 4.4 3.2c.8.6 1.9.1 2.1-.8l3.1-15c.2-1-.8-1.9-1.8-1.3ZM9.7 13.9l8.4-6.5-6.8 7.5-.2 3.1-1.4-4.1Z"/></svg>
+        <span>Bot Telegram</span>
+      </a>
+
+      <div class="nav-label">Sistem</div>
+      <a class="nav-link {% if active == "audit" %}active{% endif %}" href="/audit">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm3 5v2h8V8H8Zm0 4v2h8v-2H8Zm0 4v2h5v-2H8Z"/></svg>
+        <span>Audit</span>
+      </a>
+      <a class="nav-link {% if active == "users" %}active{% endif %}" href="/users">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-3.9 0-7 2-7 4.5V20h14v-2.5C16 15 12.9 13 9 13Zm8-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm.5 2c-1 0-2 .2-2.9.5 1.5.9 2.4 2.5 2.4 4.5v2H22v-2c0-2.8-2-5-4.5-5Z"/></svg>
+        <span>Pengguna</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="user-chip">
+        <span class="avatar" aria-hidden="true">{{ user.initials }}</span>
+        <span class="user-meta"><strong>{{ user.name }}</strong><small>{{ user.role_label }}</small></span>
+      </div>
+      <form method="post" action="/logout" class="logout-form">
+        <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+        <button type="submit" class="btn btn-ghost btn-sm btn-block">Keluar</button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar">
+      <button class="menu-btn" type="button" data-sidebar-toggle aria-label="Buka navigasi" aria-controls="sidebar" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+      <div class="topbar-title">
+        <h1>{{ page_title }}</h1>
+        {% block subtitle %}{% endblock %}
+      </div>
+      <div class="topbar-actions">
+        {% block topbar_actions %}{% endblock %}
+        <span class="env-pill" title="Lingkungan aplikasi">WIB · UTC+7</span>
+      </div>
+    </header>
+
+    <main class="content" id="main-content">
+      {% if notice.is_some() %}
+      <div class="banner banner-ok" role="status"><span class="banner-icon">✓</span><div>{{ notice.as_ref().unwrap() }}</div></div>
+      {% endif %}
+      {% if error.is_some() %}
+      <div class="banner banner-err" role="alert"><span class="banner-icon">!</span><div>{{ error.as_ref().unwrap() }}</div></div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="footer">
+      <span>Power Monitoring Platform · Rust + Docker</span>
+      <span>Data waktu ditampilkan dalam WIB (Asia/Jakarta)</span>
+    </footer>
+  </div>
+  <div class="sidebar-scrim" data-sidebar-close></div>
+</div>
+</body>
+</html>

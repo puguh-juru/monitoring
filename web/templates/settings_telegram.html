@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Koneksi bot Telegram untuk alert pemadaman listrik, alert power failure, dan permintaan data lewat chat.</p>{% endblock %}
+{% block content %}
+<section class="card mb-24">
+  <div class="card-body between">
+    <div class="inline">
+      <span class="avatar" style="width:44px;height:44px;border-radius:13px;flex-basis:44px;background:{% if status_class == "ok" %}linear-gradient(135deg,#36b7ff,#006dc4){% else %}#e8eef5{% endif %};color:{% if status_class == "ok" %}#fff{% else %}#42617f{% endif %}">TG</span>
+      <div>
+        <div class="inline"><strong>Koneksi bot Telegram</strong><span class="badge {{ status_class }}">{{ status_label }}</span>{% if has_token %}<span class="badge muted no-dot">Token tersimpan</span>{% endif %}</div>
+        <div class="small muted">{% if bot_username.is_empty() %}Belum terverifikasi{% else %}@{{ bot_username }}{% endif %} · terakhir dicek {{ last_checked_at }}</div>
+      </div>
+    </div>
+    <div class="hero-meta" style="gap:18px">
+      <div><small class="muted">Status</small><strong style="color:var(--navy-900)">{{ status_detail }}</strong></div>
+      <div><small class="muted">Diperbarui</small><strong style="color:var(--navy-900)">{{ updated_at }}</strong></div>
+    </div>
+  </div>
+</section>
+
+<div class="grid grid-main-side">
+  <section class="stack">
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Pengaturan bot Telegram</h2>
+          <p class="card-sub">Token hanya bisa ditulis ulang, tidak pernah ditampilkan kembali. Token dienkripsi AES-256-GCM di database.</p>
+        </div>
+        <span class="badge {% if enabled %}info{% else %}muted{% endif %} no-dot">{% if enabled %}Aktif{% else %}Nonaktif{% endif %}</span>
+      </div>
+      <div class="card-body">
+        {% if !is_admin %}
+        <div class="banner banner-info"><span class="banner-icon">i</span><div>Hanya administrator yang dapat mengubah koneksi bot, token, dan daftar chat penerima.</div></div>
+        {% endif %}
+        <form method="post" action="/settings/telegram">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <div class="form-grid" style="grid-template-columns:1fr">
+            <div class="check-card"><input type="checkbox" name="enabled" id="tg_enabled" {% if enabled %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><label for="tg_enabled"><strong>Aktifkan koneksi bot Telegram</strong><br><span>Worker melakukan polling perintah chat saat aktif dan mengirim alert ke Chat ID yang terdaftar.</span></label></div>
+            <label class="field"><span>Token bot (dari @BotFather)</span><input type="password" name="token" value="" placeholder="{% if has_token %}•••••••• (kosongkan = tetap){% else %}123456789:AA...{% endif %}" autocomplete="new-password" {% if !is_admin %}disabled{% endif %}><small>Masukkan token baru untuk mengganti token lama. Token lama yang dicabut tidak dipakai lagi setelah disimpan.</small></label>
+            <label class="field"><span>Chat ID penerima alert &amp; pengguna perintah</span><textarea name="chat_ids" rows="3" placeholder="-100123456789, 123456789" {% if !is_admin %}disabled{% endif %}>{{ chat_ids }}</textarea><small>Kirim <span class="code-inline">/id</span> ke bot untuk melihat Chat ID, lalu tambahkan di sini. Boleh beberapa ID dipisahkan koma/spasi. ID grup biasanya negatif. Jika kosong, alert tidak dikirim dan perintah data ditolak (kecuali /id).</small></label>
+            <div class="check-card"><input type="checkbox" name="notify_outage" id="tg_outage" {% if notify_outage %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><label for="tg_outage"><strong>Alert pemadaman listrik (node alert)</strong><br><span>Kirim alert saat node alert melaporkan PLN padam (<span class="mono">power_status=0</span>) dan saat listrik kembali beserta durasi padam.</span></label></div>
+            <div class="check-card"><input type="checkbox" name="notify_power_failure" id="tg_failure" {% if notify_power_failure %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><label for="tg_failure"><strong>Alert power failure / lampu mati (pembacaan panel)</strong><br><span>Kirim alert saat panel tidak mengirim data tegangan atau semua tegangan fasa &lt; 5 V; saat data normal kembali dikirim notifikasi nyala lengkap dengan durasi padam.</span></label></div>
+            <div class="check-card"><input type="checkbox" name="notify_restore" id="tg_restore" {% if notify_restore %}checked{% endif %} {% if !is_admin %}disabled{% endif %}><label for="tg_restore"><strong>Alert pemulihan</strong><br><span>Kirim notifikasi saat listrik PLN kembali atau panel kembali normal setelah padam, disertai berapa lama waktu padam.</span></label></div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary btn-block" type="submit" {% if !is_admin %}disabled{% endif %}>Simpan pengaturan bot</button></div>
+          <p class="help mt-12">Saat token diisi, backend menguji token ke Telegram (<span class="mono">getMe</span>) sebelum menyimpan. Token dan isi chat tidak pernah ditulis ke audit log.</p>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head bordered">
+        <div>
+          <h2 class="card-title">Riwayat notifikasi &amp; perintah</h2>
+          <p class="card-sub">30 aktivitas terakhir: alert pemadaman, power failure, pesan uji, dan command chat.</p>
+        </div>
+        <span class="badge info no-dot">{{ events.len() }} aktivitas</span>
+      </div>
+      {% if has_events %}
+      <div class="table-wrap">
+        <table class="table compact">
+          <thead><tr><th>Waktu</th><th>Jenis</th><th>Chat ID</th><th>Status</th><th>Detail</th></tr></thead>
+          <tbody>
+            {% for e in events %}
+            <tr>
+              <td class="small muted">{{ e.created }}</td>
+              <td><span class="badge {{ e.kind_class }} no-dot">{{ e.kind_label }}</span></td>
+              <td class="mono small">{{ e.chat_id }}</td>
+              <td><span class="badge {{ e.status_class }} no-dot">{{ e.status_label }}</span></td>
+              <td class="small muted">{{ e.detail }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="card-body">
+        <p class="small muted">Belum ada aktivitas bot. Simpan token, aktifkan bot, lalu kirim perintah dari Telegram.</p>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <aside class="stack sticky-side">
+    <div class="card">
+      <div class="card-head bordered"><div><h2 class="card-title">Uji koneksi &amp; pesan</h2><p class="card-sub">Gunakan token tersimpan untuk menguji bot.</p></div></div>
+      <div class="card-body stack" style="gap:12px">
+        {% if is_admin %}
+        <form method="post" action="/settings/telegram/test" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <button class="btn btn-secondary btn-block" type="submit">Uji koneksi (getMe)</button>
+        </form>
+        <form method="post" action="/settings/telegram/test-message" class="inline-form" data-confirm="Kirim pesan uji ke semua Chat ID yang terdaftar?">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <button class="btn btn-primary btn-block" type="submit">Kirim pesan uji ke Chat ID</button>
+        </form>
+        {% endif %}
+        <dl class="kv">
+          <dt>Status bot</dt><dd>{{ status_label }}</dd>
+          <dt>Username</dt><dd>{% if bot_username.is_empty() %}—{% else %}@{{ bot_username }}{% endif %}</dd>
+          <dt>Terakhir dicek</dt><dd>{{ last_checked_at }}</dd>
+          <dt>Token</dt><dd>{% if has_token %}Tersimpan terenkripsi{% else %}Belum diisi{% endif %}</dd>
+        </dl>
+        <p class="help">Langkah menghubungkan: isi token dari BotFather, aktifkan koneksi, simpan. Kirim <span class="code-inline">/id</span> ke bot dari akun/grup tujuan, salin Chat ID ke formulir, lalu simpan ulang. Setelah itu alert dan permintaan data akan aktif.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head bordered"><div><h2 class="card-title">Perintah chat</h2><p class="card-sub">Hanya chat ID terdaftar yang dapat membaca data.</p></div></div>
+      <div class="card-body">
+        <pre class="code-block">/status        Ringkasan sistem & status listrik
+/panels        Daftar 11 panel & kapasitas
+/data PANEL-05 Data kelistrikan engineering
+/panel PANEL-05 Alias /data
+/alerts        Status pemadaman & lampu mati
+/id            Tampilkan Chat ID chat ini
+/help          Bantuan</pre>
+        <p class="help mt-12">Data panel diambil dari <span class="code-inline">panel_data_v2</span> (site + panel) dan diskalakan sama dengan dashboard: daya kW/kVA/kVAr = nilai field / 100. /data menampilkan tegangan L-N &amp; L-L, arus tiap fasa + netral, daya aktif/semu/reaktif per fasa &amp; total, PF, frekuensi, beban %, status kelistrikan, dan waktu data — tanpa tarif/biaya.</p>
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}

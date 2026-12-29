@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Semua job pembaruan firmware beserta status, progres, dan alasan penundaan.</p>{% endblock %}
+{% block topbar_actions %}
+<a class="btn btn-primary btn-sm" href="/firmware">Firmware &amp; Deployment</a>
+{% endblock %}
+{% block content %}
+<div class="banner banner-info" role="note">
+  <span class="banner-icon">i</span>
+  <div>Status <strong>Menunggu</strong> dengan alasan <span class="mono">device_asleep</span>, <span class="mono">battery_low</span>, atau <span class="mono">preempted_by_alert</span> berarti perangkat sengaja menunda pembaruan — bukan kegagalan. Node alert hanya OTA saat bangun dan tidak sedang melaporkan pemadaman.</div>
+</div>
+<section class="card">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Riwayat job OTA</h2><p class="card-sub">Maksimal 100 job terbaru, diurutkan dari yang paling baru.</p></div>
+    <span class="badge info no-dot">{{ jobs.len() }} job</span>
+  </div>
+  {% if has_jobs %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Job / Target</th><th>Gateway pair</th><th>Artefak</th><th>Status</th><th>Progres</th><th>Percobaan</th><th>Diperbarui</th><th></th></tr></thead>
+      <tbody>
+        {% for j in jobs %}
+        <tr>
+          <td><a href="/ota/{{ j.id }}"><strong>{{ j.target_name }}</strong></a><span class="sub"><span class="mono">{{ j.short_id }}</span> · {{ j.kind_label }}</span></td>
+          <td>{{ j.pair_name }}</td>
+          <td class="mono">v{{ j.version }}</td>
+          <td>
+            <span class="badge {{ j.badge_class }}">{{ j.state_label }}</span>
+            {% if j.error.is_some() %}<span class="sub mono">{{ j.error.as_ref().unwrap() }}</span>{% endif %}
+            {% if j.defer_reason.is_some() %}<span class="sub">⏳ {{ j.defer_reason.as_ref().unwrap() }}</span>{% endif %}
+          </td>
+          <td><div class="job-progress"><div class="between"><span>{{ j.progress }}%</span><span>{{ j.bytes_text }}</span></div><div class="progress progress-sm"><div class="progress-bar {{ j.progress_class }}" style="width: {{ j.progress }}%"></div></div></div></td>
+          <td class="center">{{ j.attempt }}</td>
+          <td class="small muted">{{ j.updated_short }}</td>
+          <td class="actions"><a class="btn btn-secondary btn-sm" href="/ota/{{ j.id }}">Detail</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><div class="empty-icon">↻</div><strong>Belum ada job OTA</strong>Buat deployment dari halaman Firmware &amp; OTA setelah mengunggah dan merilis artefak.</div>
+  {% endif %}
+</section>
+{% endblock %}

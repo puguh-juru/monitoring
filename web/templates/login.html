@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk · Power Monitoring</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-body">
+  <main class="login-layout">
+    <section class="login-hero" aria-label="Tentang aplikasi">
+      <div class="login-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="40" height="40" role="img"><rect width="32" height="32" rx="9" fill="#006DC4"/><path d="M17.5 5.5 9.5 17.2h5.3l-1.1 9.3 8.8-12.2h-5.6l.6-8.8Z" fill="#fff"/><circle cx="24.5" cy="8" r="2.4" fill="#00D78F"/></svg>
+        </span>
+        <span><strong>Power Monitoring</strong><small>Supervision Console</small></span>
+      </div>
+      <div class="login-copy">
+        <p class="eyebrow">Panel 3 Fasa · Alert Pemadaman Gedung</p>
+        <h1>Supervisi daya dan gateway dalam satu konsol.</h1>
+        <p>Pantau telemetri DIRIS A-20, kelola pasangan gateway ESP32, atur koneksi MQTT dan InfluxDB, serta jalankan pembaruan firmware bertanda tangan dari satu tempat.</p>
+      </div>
+      <div class="login-points">
+        <div><span class="dot dot-teal"></span>Telemetri dan alert tetap mengalir ke InfluxDB &amp; Grafana</div>
+        <div><span class="dot dot-blue"></span>Konfigurasi perangkat dengan ACK dan rollback</div>
+        <div><span class="dot dot-teal"></span>OTA aman untuk Gateway 2, Gateway 1, dan node</div>
+      </div>
+      <div class="login-rings" aria-hidden="true"></div>
+    </section>
+
+    <section class="login-panel">
+      <form class="login-card" method="post" action="/login" autocomplete="on">
+        <div class="login-card-head">
+          <span class="login-badge">Masuk aman</span>
+          <h2>Selamat datang kembali</h2>
+          <p>Gunakan akun yang diberikan administrator.</p>
+        </div>
+        {% if error.is_some() %}
+        <div class="banner banner-err" role="alert"><span class="banner-icon">!</span><div>{{ error.as_ref().unwrap() }}</div></div>
+        {% endif %}
+        {% if notice.is_some() %}
+        <div class="banner banner-ok" role="status"><span class="banner-icon">✓</span><div>{{ notice.as_ref().unwrap() }}</div></div>
+        {% endif %}
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label class="field">
+          <span>Email</span>
+          <input type="email" name="email" value="{{ email }}" placeholder="nama@instansi.id" required autofocus autocomplete="username">
+        </label>
+        <label class="field">
+          <span>Kata sandi</span>
+          <input type="password" name="password" placeholder="••••••••" required autocomplete="current-password">
+        </label>
+        <button class="btn btn-primary btn-lg btn-block" type="submit">Masuk ke konsol</button>
+        <p class="login-help">Sesi berakhir otomatis setelah 12 jam. Hubungi administrator bila lupa kata sandi.</p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

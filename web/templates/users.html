@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Akun lokal dan peran akses. Tidak ada pendaftaran publik; pengguna dibuat oleh administrator.</p>{% endblock %}
+{% block content %}
+<div class="grid grid-main-side">
+  <section class="card">
+    <div class="card-head bordered">
+      <div><h2 class="card-title">Daftar pengguna</h2><p class="card-sub">Peran ditegakkan di server pada setiap route dan aksi.</p></div>
+      <span class="badge info no-dot">{{ users.len() }} pengguna</span>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Dibuat</th></tr></thead>
+        <tbody>
+          {% for u in users %}
+          <tr>
+            <td><strong>{{ u.name }}</strong>{% if u.is_self %} <span class="badge info no-dot">Anda</span>{% endif %}</td>
+            <td class="mono">{{ u.email }}</td>
+            <td><span class="badge {% if u.role == "admin" %}info{% else %}muted{% endif %} no-dot">{{ u.role_label }}</span></td>
+            <td><span class="badge {{ u.active_class }}">{{ u.active_label }}</span></td>
+            <td class="small muted">{{ u.created }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="sticky-side">
+    <div class="card">
+      <div class="card-head bordered"><div><h2 class="card-title">Tambah pengguna</h2><p class="card-sub">Password minimal 10 karakter.</p></div></div>
+      <div class="card-body">
+        {% if !is_admin %}
+        <div class="banner banner-info"><span class="banner-icon">i</span><div>Hanya administrator yang dapat mengelola pengguna.</div></div>
+        {% endif %}
+        <form method="post" action="/users">
+          <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+          <div class="form-grid" style="grid-template-columns:1fr">
+            <label class="field"><span>Nama lengkap</span><input type="text" name="name" placeholder="Nama petugas" required {% if !is_admin %}disabled{% endif %}></label>
+            <label class="field"><span>Email</span><input type="email" name="email" placeholder="petugas@instansi.id" required {% if !is_admin %}disabled{% endif %}></label>
+            <label class="field"><span>Peran</span>
+              <select name="role" {% if !is_admin %}disabled{% endif %}>
+                {% for r in roles %}<option value="{{ r.value }}">{{ r.label }}</option>{% endfor %}
+              </select>
+            </label>
+            <label class="field"><span>Kata sandi awal</span><input type="password" name="password" minlength="10" autocomplete="new-password" required {% if !is_admin %}disabled{% endif %}><small>Minimal 10 karakter. Sampaikan lewat kanal aman; pengguna dapat meminta reset ke administrator.</small></label>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary btn-block" type="submit" {% if !is_admin %}disabled{% endif %}>Buat pengguna</button></div>
+        </form>
+      </div>
+    </div>
+  </aside>
+</div>
+{% endblock %}

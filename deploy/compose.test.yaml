@@ -1,0 +1,162 @@
+name: power-monitoring-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: powerd
+      POSTGRES_PASSWORD: powerd-dev-password
+      POSTGRES_DB: powerd
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U powerd -d powerd"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/password_file:/mosquitto/config/password_file:ro
+      - ./mosquitto/acl_file:/mosquitto/config/acl_file:ro
+      - mosquitto_data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -u powerd -P powerd-pass-dev -t healthcheck -m ping -q 1 -V mqttv311 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  influxdb:
+    image: influxdb:2.7-alpine
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: admin-dev-password
+      DOCKER_INFLUXDB_INIT_ORG: powermeter-org
+      DOCKER_INFLUXDB_INIT_BUCKET: powermeter-bucket
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: powerd-dev-token-super-secret
+      DOCKER_INFLUXDB_INIT_RETENTION: 0
+    ports:
+      - "127.0.0.1:8086:8086"
+    volumes:
+      - influxdata:/var/lib/influxdb2
+      - influxconfig:/etc/influxdb2
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin-dev-password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      INFLUX_ORG: powermeter-org
+      INFLUX_BUCKET: powermeter-bucket
+      INFLUX_TOKEN: powerd-dev-token-super-secret
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/monitoring-panel-alert.json
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      influxdb:
+        condition: service_healthy
+
+  powerd:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: power-monitoring-rust:dev
+    environment:
+      APP_ENV: development
+      BIND_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://powerd:powerd-dev-password@postgres:5432/powerd
+      MASTER_KEY: dev-master-key-change-me
+      OTA_SIGNING_KEY: "0707070707070707070707070707070707070707070707070707070707070707"
+      OTA_KEY_ID: dev-1
+      ARTIFACT_DIR: /data/artifacts
+      WEB_DIR: /app/web
+      PUBLIC_BASE_URL: http://powerd:8080
+      GRAFANA_PUBLIC_URL: http://localhost:3000
+      GRAFANA_INFLUX_DS_UID: afyl7prff3mkgb
+      GRAFANA_PANEL_DASHBOARD_UID: gedungCv3
+      GRAFANA_PANEL_DASHBOARD_SLUG: gedung-c-v3-power-monitoring
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: powerd
+      MQTT_PASSWORD: powerd-pass-dev
+      MQTT_CLIENT_ID: powerd-backend
+      INFLUXDB_URL: http://influxdb:8086
+      INFLUXDB_TOKEN: powerd-dev-token-super-secret
+      INFLUXDB_ORG: powermeter-org
+      INFLUXDB_BUCKET: powermeter-bucket
+      ADMIN_EMAIL: admin@juru.local
+      ADMIN_PASSWORD: admin12345
+      ADMIN_NAME: Administrator JURU
+      SEED_DEMO: "true"
+      RUST_LOG: info,sqlx=warn,rumqttc=warn,tower_http=warn
+      TZ: Asia/Jakarta
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - artifacts:/data/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
+  sim-gateway:
+    image: power-monitoring-rust:dev
+    command: ["/usr/local/bin/sim-gateway"]
+    environment:
+      SIM_MQTT_HOST: mosquitto
+      SIM_MQTT_PORT: "1883"
+      SIM_MQTT_USERNAME: sim-gateway
+      SIM_MQTT_PASSWORD: gateway-pass-dev
+      SIM_SITE: site-1
+      SIM_GATEWAY: gw-1
+      SIM_LEGACY_TOPICS: "true"
+      SIM_PANEL_COUNT: "11"
+      SIM_TELEMETRY_SECS: "5"
+      SIM_STATUS_SECS: "15"
+      SIM_LEGACY_DEVICES: "true"
+      RUST_LOG: info
+    depends_on:
+      powerd:
+        condition: service_healthy
+    # The image's default healthcheck probes powerd's HTTP port; disable it for
+    # the simulator container (it only speaks MQTT/HTTP client).
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  influxdata:
+  influxconfig:
+  grafanadata:
+  mosquitto_data:
+  artifacts:

@@ -1,0 +1,258 @@
+{
+ "uid": "gedungcv3-fleet",
+ "title": "Gedung C Fleet Overview - 11 Panel",
+ "tags": [
+  "power",
+  "gedung-c",
+  "fleet",
+  "influxdb",
+  "flux"
+ ],
+ "editable": true,
+ "schemaVersion": 39,
+ "version": 0,
+ "refresh": "30s",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "timezone": "browser",
+ "annotations": {
+  "list": []
+ },
+ "links": [
+  {
+   "title": "Buka dashboard per panel",
+   "type": "link",
+   "url": "/d/gedungCv3/gedung-c-v3-power-monitoring?orgId=1&from=now-2d&to=now&timezone=Asia%2FJakarta&var-ds=${ds}&var-bucket=${bucket}&var-site=${site}",
+   "keepTime": true,
+   "includeVars": true,
+   "targetBlank": false
+  }
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "ds",
+    "type": "datasource",
+    "query": "influxdb",
+    "current": {
+     "selected": true,
+     "text": "InfluxDB-Power",
+     "value": "afyl7prff3mkgb"
+    },
+    "options": [
+     {
+      "selected": true,
+      "text": "InfluxDB-Power",
+      "value": "afyl7prff3mkgb"
+     }
+    ],
+    "datasource": null,
+    "multi": false,
+    "includeAll": false,
+    "refresh": 1,
+    "hide": 0
+   },
+   {
+    "name": "bucket",
+    "type": "textbox",
+    "query": "powermeter-bucket",
+    "current": {
+     "selected": false,
+     "text": "powermeter-bucket",
+     "value": "powermeter-bucket"
+    },
+    "datasource": null,
+    "multi": null,
+    "includeAll": null,
+    "refresh": null,
+    "options": [],
+    "hide": 0,
+    "skipUrlSync": false,
+    "description": null
+   },
+   {
+    "name": "site",
+    "type": "textbox",
+    "query": "site-1",
+    "current": {
+     "selected": false,
+     "text": "site-1",
+     "value": "site-1"
+    },
+    "datasource": null,
+    "multi": null,
+    "includeAll": null,
+    "refresh": null,
+    "options": [],
+    "hide": 0,
+    "skipUrlSync": false,
+    "description": null
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "row",
+   "title": "Fleet Overview — 11 Panel (tag panel_data_v2)",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 2,
+   "type": "table",
+   "title": "Ringkasan Panel (nilai terakhir, konversi kW sama dengan gedungCv3)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 1,
+    "w": 24,
+    "h": 10
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "refId": "A",
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r.site == \"${site}\")\n  |> filter(fn: (r) => r._field == \"voltage_l1_v\" or r._field == \"power_active_total_w\" or r._field == \"power_apparent_total_va\" or r._field == \"power_factor\" or r._field == \"frequency_hz\")\n  |> group(columns: [\"panel\", \"_field\"])\n  |> last()\n  |> group(columns: [\"panel\"])\n  |> pivot(rowKey: [\"panel\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> map(fn: (r) => ({\n      \"Panel\": r.panel,\n      \"Daya (kW)\": (r.power_active_total_w + 0.0) / 100.0,\n      \"Beban (kVA)\": (r.power_apparent_total_va + 0.0) / 100.0,\n      \"PF\": r.power_factor,\n      \"Tegangan L1 (V)\": r.voltage_l1_v,\n      \"Frekuensi (Hz)\": r.frequency_hz,\n    }))\n  |> keep(columns: [\"Panel\", \"Daya (kW)\", \"Beban (kVA)\", \"PF\", \"Tegangan L1 (V)\", \"Frekuensi (Hz)\"])"
+    }
+   ],
+   "transformations": [],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "footer": {
+       "reducers": []
+      },
+      "inspect": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "cellHeight": "sm",
+    "showHeader": true
+   }
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Daya Aktif per Panel (kW)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 11,
+    "w": 12,
+    "h": 10
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "refId": "A",
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r.site == \"${site}\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: r._value / 100.0}))\n  |> rename(columns: {_value: \"kW\"})\n  |> keep(columns: [\"_time\", \"panel\", \"kW\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "kwatt",
+     "decimals": 2,
+     "custom": {
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "lineWidth": 2,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "Tegangan L1 per Panel (V)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 11,
+    "w": 12,
+    "h": 10
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "refId": "A",
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r.site == \"${site}\")\n  |> filter(fn: (r) => r._field == \"voltage_l1_v\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> rename(columns: {_value: \"L1 (V)\"})\n  |> keep(columns: [\"_time\", \"panel\", \"L1 (V)\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "volt",
+     "decimals": 1,
+     "custom": {
+      "drawStyle": "line",
+      "fillOpacity": 0,
+      "lineWidth": 1
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  }
+ ]
+}

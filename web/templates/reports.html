@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Laporan mingguan WIB (Senin–Minggu) dalam format Excel, paritas dengan skrip laporan legacy.</p>{% endblock %}
+{% block content %}
+<section class="card mb-24">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Buat laporan mingguan</h2><p class="card-sub">Mengambil data dari bucket InfluxDB aktif. Laporan otomatis berjalan setiap Senin pukul 06:00 WIB bila backend terhubung ke MQTT.</p></div>
+  </div>
+  <div class="card-body">
+    {% if is_admin && has_panels %}
+    <form method="post" action="/reports/generate" class="toolbar">
+      <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+      <label class="field" style="min-width:220px"><span>Panel</span>
+        <select name="panel" required>
+          {% for p in panels %}<option value="{{ p.value }}">{{ p.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field" style="min-width:220px"><span>Tanggal Senin minggu laporan</span><input type="date" name="week_start" value="{{ default_week_start }}" required></label>
+      <div class="field"><span>&nbsp;</span><button class="btn btn-primary" type="submit">Buat laporan Excel</button></div>
+      <p class="small muted" style="flex-basis:100%">Laporan dibuat per panel memakai kapasitas/tarif panel tersebut sehingga 11 panel tidak tercampur. Memuat Ringkasan, Harian, Peristiwa Listrik Padam, dan Profil Beban Per Jam.</p>
+    </form>
+    {% else %}
+    <p class="small muted">Hanya administrator yang dapat membuat laporan. Semua pengguna dapat mengunduh laporan yang sudah tersedia.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head bordered">
+    <div><h2 class="card-title">Laporan tersimpan</h2><p class="card-sub">File .xlsx tersimpan di volume artefak backend.</p></div>
+    <span class="badge info no-dot">{{ reports.len() }} laporan</span>
+  </div>
+  {% if has_reports %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Panel</th><th>Periode</th><th>File</th><th>Dibuat</th><th>Oleh</th><th></th></tr></thead>
+      <tbody>
+        {% for r in reports %}
+        <tr>
+          <td><span class="chip mono">{{ r.panel_key }}</span></td>
+          <td><strong>{{ r.week_start }}</strong><span class="sub">s/d {{ r.week_end }}</span></td>
+          <td class="mono">{{ r.filename }}</td>
+          <td class="small muted">{{ r.created }}</td>
+          <td>{{ r.created_by }}</td>
+          <td class="actions"><a class="btn btn-secondary btn-sm" href="{{ r.download_href }}">Unduh .xlsx</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><div class="empty-icon">▤</div><strong>Belum ada laporan</strong>Buat laporan mingguan pertama dari data yang sudah tersimpan di InfluxDB.</div>
+  {% endif %}
+</section>
+{% endblock %}

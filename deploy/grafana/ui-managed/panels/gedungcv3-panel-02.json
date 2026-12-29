@@ -1,0 +1,5077 @@
+{
+ "annotations": {
+  "list": [
+   {
+    "builtIn": 1,
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "hide": true,
+    "iconColor": "rgba(0, 211, 255, 1)",
+    "name": "Annotations & Alerts",
+    "type": "dashboard"
+   }
+  ]
+ },
+ "editable": true,
+ "fiscalYearStartMonth": 0,
+ "graphTooltip": 1,
+ "id": null,
+ "links": [],
+ "liveNow": false,
+ "panels": [
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   },
+   "id": 101,
+   "panels": [],
+   "title": "1. Summary",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Diturunkan dari data tegangan power meter (panel_data/voltage_l1_v). Tidak ada data masuk > gap_s detik (default 30 dtk) = POWER OFF; data masuk lagi = POWER ON. Dihitung terhadap waktu sekarang (bukan time range dashboard).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [
+      {
+       "options": {
+        "0": {
+         "color": "red",
+         "index": 0,
+         "text": "POWER OFF"
+        },
+        "1": {
+         "color": "green",
+         "index": 1,
+         "text": "POWER ON"
+        }
+       },
+       "type": "value"
+      }
+     ],
+     "noValue": "POWER OFF",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 0,
+    "y": 1
+   },
+   "id": 102,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: -7d)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> last()\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> last()\n  |> map(fn: (r) => ({_time: r._time, _value: if int(v: now()) - int(v: r._time) > ${gap_s} * 1000000000 then 0 else 1}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Status Listrik PLN",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "100% x (1 - total durasi tanpa data tegangan / lama periode dashboard). Berbasis waktu (time-weighted), bukan rata-rata sampel.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 3,
+     "mappings": [],
+     "max": 100,
+     "min": 0,
+     "noValue": "100",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "orange",
+        "value": 99
+       },
+       {
+        "color": "green",
+        "value": 99.9
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 8,
+    "y": 1
+   },
+   "id": 104,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"array\"\n\ngapNs = ${gap_s} * 1000000000\nt0 = v.timeRangeStart\nt1 = if v.timeRangeStop > now() then now() else v.timeRangeStop\n\nsamples = from(bucket: \"${bucket}\")\n  |> range(start: t0, stop: t1)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> group()\n  |> keep(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: 0}))\n\nedges = array.from(rows: [{_time: t0, syn: 0}, {_time: t1, syn: 1}])\n\noutages = union(tables: [edges, samples])\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: r.syn, t: int(v: r._time)}))\n  |> difference(columns: [\"t\"])\n  |> filter(fn: (r) => r.t > gapNs)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.t), t_end: r._time, dur: float(v: r.t) / 1000000000.0, ongoing: r.syn == 1}))\n\ntotal = float(v: int(v: t1) - int(v: t0)) / 1000000000.0\noutages\n  |> group()\n  |> sum(column: \"dur\")\n  |> map(fn: (r) => ({_value: (1.0 - r.dur / total) * 100.0}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Ketersediaan Listrik (periode)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Jumlah gap data tegangan > gap_s detik pada rentang waktu dashboard (termasuk pemadaman yang masih berlangsung).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "mappings": [],
+     "noValue": "0",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 3
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 12,
+    "y": 1
+   },
+   "id": 105,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"array\"\n\ngapNs = ${gap_s} * 1000000000\nt0 = v.timeRangeStart\nt1 = if v.timeRangeStop > now() then now() else v.timeRangeStop\n\nsamples = from(bucket: \"${bucket}\")\n  |> range(start: t0, stop: t1)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> group()\n  |> keep(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: 0}))\n\nedges = array.from(rows: [{_time: t0, syn: 0}, {_time: t1, syn: 1}])\n\noutages = union(tables: [edges, samples])\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: r.syn, t: int(v: r._time)}))\n  |> difference(columns: [\"t\"])\n  |> filter(fn: (r) => r.t > gapNs)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.t), t_end: r._time, dur: float(v: r.t) / 1000000000.0, ongoing: r.syn == 1}))\n\noutages\n  |> group()\n  |> count(column: \"dur\")\n  |> map(fn: (r) => ({_value: r.dur}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Jumlah Pemadaman",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Total lama tanpa data tegangan (dihitung dari sampel terakhir sebelum gap sampai sampel pertama setelah gap).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 1,
+     "mappings": [],
+     "noValue": "0 s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 900
+       }
+      ]
+     },
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 16,
+    "y": 1
+   },
+   "id": 106,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"array\"\n\ngapNs = ${gap_s} * 1000000000\nt0 = v.timeRangeStart\nt1 = if v.timeRangeStop > now() then now() else v.timeRangeStop\n\nsamples = from(bucket: \"${bucket}\")\n  |> range(start: t0, stop: t1)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> group()\n  |> keep(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: 0}))\n\nedges = array.from(rows: [{_time: t0, syn: 0}, {_time: t1, syn: 1}])\n\noutages = union(tables: [edges, samples])\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: r.syn, t: int(v: r._time)}))\n  |> difference(columns: [\"t\"])\n  |> filter(fn: (r) => r.t > gapNs)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.t), t_end: r._time, dur: float(v: r.t) / 1000000000.0, ongoing: r.syn == 1}))\n\noutages\n  |> group()\n  |> sum(column: \"dur\")\n  |> map(fn: (r) => ({_value: r.dur}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Total Downtime (periode)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Waktu mulai pemadaman terakhir (= waktu sampel tegangan terakhir sebelum data berhenti).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "Tidak ada pemadaman",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "orange"
+       }
+      ]
+     },
+     "unit": "dateTimeAsLocal"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 1
+   },
+   "id": 107,
+   "options": {
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"array\"\nimport \"date\"\n\ngapNs = ${gap_s} * 1000000000\nt0 = date.sub(d: 30d, from: now())\nt1 = if v.timeRangeStop > now() then now() else v.timeRangeStop\n\nsamples = from(bucket: \"${bucket}\")\n  |> range(start: t0, stop: t1)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> group()\n  |> keep(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: 0}))\n\nedges = array.from(rows: [{_time: t0, syn: 0}, {_time: t1, syn: 1}])\n\noutages = union(tables: [edges, samples])\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: r.syn, t: int(v: r._time)}))\n  |> difference(columns: [\"t\"])\n  |> filter(fn: (r) => r.t > gapNs)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.t), t_end: r._time, dur: float(v: r.t) / 1000000000.0, ongoing: r.syn == 1}))\n\noutages\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> last(column: \"dur\")\n  |> map(fn: (r) => ({_value: int(v: r._time) / 1000000}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Pemadaman Terakhir (30 hari)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "power_active_total_w / 100000 (MW)00 (MW)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "megwatt"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 0,
+    "y": 5
+   },
+   "id": 108,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: r._value / 100000.0}))\n  |> rename(columns: {_value: \"kW\"})",
+     "refId": "A"
+    }
+   ],
+   "title": "Beban Aktif Total",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Target >= 0.90 (di bawah 0.85 berpotensi denda kVArh dari PLN).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "orange",
+        "value": 0.85
+       },
+       {
+        "color": "green",
+        "value": 0.9
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 8,
+    "y": 5
+   },
+   "id": 110,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_factor\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> rename(columns: {_value: \"PF\"})\n  |> keep(columns: [\"_time\", \"PF\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Power Factor",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "NEMA MG-1: max deviasi tegangan L-L dari rata-rata / rata-rata x 100. Batas umum <= 2%.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 2,
+     "mappings": [],
+     "max": 10,
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 4,
+    "x": 16,
+    "y": 5
+   },
+   "id": 112,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"math\"\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l12_v\" or r._field == \"voltage_l23_v\" or r._field == \"voltage_l31_v\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.voltage_l12_v and exists r.voltage_l23_v and exists r.voltage_l31_v)\n  |> map(fn: (r) => {\n      avg = (r.voltage_l12_v + r.voltage_l23_v + r.voltage_l31_v) / 3.0\n      dev = math.mMax(x: math.mMax(x: math.abs(x: r.voltage_l12_v - avg), y: math.abs(x: r.voltage_l23_v - avg)), y: math.abs(x: r.voltage_l31_v - avg))\n      return {_time: r._time, \"Unbalance V (%)\": if avg > 0.0 then dev / avg * 100.0 else 0.0}\n    })",
+     "refId": "A"
+    }
+   ],
+   "title": "Unbalance Tegangan",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "kVA / kapasitas panel-trafo (variabel capacity_kva). Rule of thumb: > 80% = tidak ada margin redundansi.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 1,
+     "mappings": [],
+     "max": 120,
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 70
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 4,
+    "x": 20,
+    "y": 5
+   },
+   "id": 109,
+   "options": {
+    "minVizHeight": 75,
+    "minVizWidth": 75,
+    "orientation": "auto",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showThresholdLabels": false,
+    "showThresholdMarkers": true,
+    "sizing": "auto"
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_apparent_total_va\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: r._value / (float(v: ${capacity_kva}) * 100.0) * 100.0}))\n  |> rename(columns: {_value: \"Load %\"})\n  |> keep(columns: [\"_time\", \"Load %\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Beban vs Kapasitas (%)",
+   "type": "gauge"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Nominal 50 Hz, toleransi +-0.5 Hz.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "green",
+        "value": 49.5
+       },
+       {
+        "color": "red",
+        "value": 50.5
+       }
+      ]
+     },
+     "unit": "hertz"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 0,
+    "y": 9
+   },
+   "id": 111,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"frequency_hz\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> rename(columns: {_value: \"Hz\"})\n  |> keep(columns: [\"_time\", \"Hz\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Frekuensi",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Max deviasi arus fasa dari rata-rata / rata-rata x 100. Batas umum <= 10%. Titik dengan arus rata-rata < 2 A diabaikan (tidak bermakna pada beban sangat rendah).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 1,
+     "mappings": [],
+     "max": 100,
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 10
+       },
+       {
+        "color": "red",
+        "value": 20
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 8,
+    "x": 8,
+    "y": 9
+   },
+   "id": 113,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "area",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"math\"\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"current_l1_a\" or r._field == \"current_l2_a\" or r._field == \"current_l3_a\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.current_l1_a and exists r.current_l2_a and exists r.current_l3_a)\n  |> filter(fn: (r) => (r.current_l1_a + r.current_l2_a + r.current_l3_a) / 3.0 >= 2.0)\n  |> map(fn: (r) => {\n      avg = (r.current_l1_a + r.current_l2_a + r.current_l3_a) / 3.0\n      dev = math.mMax(x: math.mMax(x: math.abs(x: r.current_l1_a - avg), y: math.abs(x: r.current_l2_a - avg)), y: math.abs(x: r.current_l3_a - avg))\n      return {_time: r._time, \"Unbalance I (%)\": if avg > 0.0 then dev / avg * 100.0 else 0.0}\n    })",
+     "refId": "A"
+    }
+   ],
+   "title": "Unbalance Arus",
+   "type": "stat"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 13
+   },
+   "id": 114,
+   "panels": [],
+   "title": "2. Power Quality",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Band hijau = 198-231 V (220 V, +5% / -10% sesuai batas PLN).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "axisSoftMax": 240,
+      "axisSoftMin": 190,
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed+area"
+      }
+     },
+     "decimals": 1,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "green",
+        "value": 198
+       },
+       {
+        "color": "red",
+        "value": 231
+       }
+      ]
+     },
+     "unit": "volt"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L1"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "red",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L2"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "yellow",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L3"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "blue",
+         "mode": "fixed"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 8,
+    "x": 0,
+    "y": 14
+   },
+   "id": 115,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l1_v\" or r._field == \"voltage_l2_v\" or r._field == \"voltage_l3_v\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {voltage_l1_v: \"L1\", voltage_l2_v: \"L2\", voltage_l3_v: \"L3\"})\n  |> keep(columns: [\"_time\", \"L1\", \"L2\", \"L3\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Tegangan L-N",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Band hijau = 342-399 V (380 V, +5% / -10%).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "axisSoftMax": 410,
+      "axisSoftMin": 330,
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed+area"
+      }
+     },
+     "decimals": 1,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "green",
+        "value": 342
+       },
+       {
+        "color": "red",
+        "value": 399
+       }
+      ]
+     },
+     "unit": "volt"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 8,
+    "x": 8,
+    "y": 14
+   },
+   "id": 116,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l12_v\" or r._field == \"voltage_l23_v\" or r._field == \"voltage_l31_v\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {voltage_l12_v: \"L1-L2\", voltage_l23_v: \"L2-L3\", voltage_l31_v: \"L3-L1\"})\n  |> keep(columns: [\"_time\", \"L1-L2\", \"L2-L3\", \"L3-L1\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Tegangan L-L",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Nominal 50 Hz, toleransi +-0.5 Hz.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "axisSoftMax": 51,
+      "axisSoftMin": 49,
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed+area"
+      }
+     },
+     "decimals": 3,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "green",
+        "value": 49.5
+       },
+       {
+        "color": "red",
+        "value": 50.5
+       }
+      ]
+     },
+     "unit": "hertz"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 8,
+    "x": 16,
+    "y": 14
+   },
+   "id": 119,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"frequency_hz\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> rename(columns: {_value: \"Frekuensi\"})\n  |> keep(columns: [\"_time\", \"Frekuensi\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Frekuensi",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "IEEE 519: THDv <= 5%. IEC 61000-2-4 kelas 2: <= 8%.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 5
+       },
+       {
+        "color": "red",
+        "value": 8
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L1"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "red",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L2"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "yellow",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L3"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "blue",
+         "mode": "fixed"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 0,
+    "y": 23
+   },
+   "id": 120,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"thd_voltage_l1_percent\" or r._field == \"thd_voltage_l2_percent\" or r._field == \"thd_voltage_l3_percent\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {thd_voltage_l1_percent: \"L1\", thd_voltage_l2_percent: \"L2\", thd_voltage_l3_percent: \"L3\"})\n  |> keep(columns: [\"_time\", \"L1\", \"L2\", \"L3\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "THD Tegangan L-N (%)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "IEEE 519: THDv <= 5%. IEC 61000-2-4 kelas 2: <= 8%.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 5
+       },
+       {
+        "color": "red",
+        "value": 8
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 8,
+    "y": 23
+   },
+   "id": 122,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"thd_voltage_l12_percent\" or r._field == \"thd_voltage_l23_percent\" or r._field == \"thd_voltage_l31_percent\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {thd_voltage_l12_percent: \"L1-L2\", thd_voltage_l23_percent: \"L2-L3\", thd_voltage_l31_percent: \"L3-L1\"})\n  |> keep(columns: [\"_time\", \"L1-L2\", \"L2-L3\", \"L3-L1\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "THD Tegangan L-L (%)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Batas umum <= 2% (NEMA MG-1).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 16,
+    "y": 23
+   },
+   "id": 117,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"math\"\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l12_v\" or r._field == \"voltage_l23_v\" or r._field == \"voltage_l31_v\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.voltage_l12_v and exists r.voltage_l23_v and exists r.voltage_l31_v)\n  |> map(fn: (r) => {\n      avg = (r.voltage_l12_v + r.voltage_l23_v + r.voltage_l31_v) / 3.0\n      dev = math.mMax(x: math.mMax(x: math.abs(x: r.voltage_l12_v - avg), y: math.abs(x: r.voltage_l23_v - avg)), y: math.abs(x: r.voltage_l31_v - avg))\n      return {_time: r._time, \"Unbalance V (%)\": if avg > 0.0 then dev / avg * 100.0 else 0.0}\n    })",
+     "refId": "A"
+    }
+   ],
+   "title": "Unbalance Tegangan L-L (%)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Arus netral tinggi = beban 1-fasa tidak seimbang dan/atau harmonisa triplen (3rd). Bandingkan dengan arus fasa & rating kabel netral.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "amp"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 0,
+    "y": 31
+   },
+   "id": 123,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"current_neutral_a\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> rename(columns: {_value: \"Netral\"})\n  |> keep(columns: [\"_time\", \"Netral\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Arus Netral (A)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Batas umum <= 10%. Arus rata-rata < 2 A diabaikan.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "decimals": 1,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 10
+       },
+       {
+        "color": "red",
+        "value": 20
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 8,
+    "y": 31
+   },
+   "id": 118,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"math\"\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"current_l1_a\" or r._field == \"current_l2_a\" or r._field == \"current_l3_a\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.current_l1_a and exists r.current_l2_a and exists r.current_l3_a)\n  |> filter(fn: (r) => (r.current_l1_a + r.current_l2_a + r.current_l3_a) / 3.0 >= 2.0)\n  |> map(fn: (r) => {\n      avg = (r.current_l1_a + r.current_l2_a + r.current_l3_a) / 3.0\n      dev = math.mMax(x: math.mMax(x: math.abs(x: r.current_l1_a - avg), y: math.abs(x: r.current_l2_a - avg)), y: math.abs(x: r.current_l3_a - avg))\n      return {_time: r._time, \"Unbalance I (%)\": if avg > 0.0 then dev / avg * 100.0 else 0.0}\n    })",
+     "refId": "A"
+    }
+   ],
+   "title": "Unbalance Arus (%)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Referensi praktis: > 20% perlu investigasi beban non-linear (UPS, SMPS, VFD). Batas formal IEEE 519 bergantung rasio Isc/IL (TDD).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "decimals": 1,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 10
+       },
+       {
+        "color": "red",
+        "value": 20
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L1"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "red",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L2"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "yellow",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L3"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "blue",
+         "mode": "fixed"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 16,
+    "y": 31
+   },
+   "id": 121,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"thd_current_l1_percent\" or r._field == \"thd_current_l2_percent\" or r._field == \"thd_current_l3_percent\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {thd_current_l1_percent: \"L1\", thd_current_l2_percent: \"L2\", thd_current_l3_percent: \"L3\"})\n  |> keep(columns: [\"_time\", \"L1\", \"L2\", \"L3\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "THD Arus (%)",
+   "type": "timeseries"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 39
+   },
+   "id": 124,
+   "panels": [],
+   "title": "3. Load",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Aktif (kW), Semu (kVA), Reaktif (kVAr).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 15,
+    "w": 8,
+    "x": 0,
+    "y": 40
+   },
+   "id": 125,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\" or r._field == \"power_apparent_total_va\" or r._field == \"power_reactive_total_var\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {power_active_total_w: \"kW\", power_apparent_total_va: \"kVA\", power_reactive_total_var: \"kVAr\"})\n  |> map(fn: (r) => ({r with kW: r.kW / 100.0, kVA: r.kVA / 100.0, kVAr: r.kVAr / 100.0}))\n  |> keep(columns: [\"_time\", \"kW\", \"kVA\", \"kVAr\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Daya Total: kW / kVA / kVAr",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "megwatt"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L1"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "red",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L2"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "yellow",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L3"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "blue",
+         "mode": "fixed"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 15,
+    "w": 8,
+    "x": 8,
+    "y": 40
+   },
+   "id": 127,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_l1_w\" or r._field == \"power_active_l2_w\" or r._field == \"power_active_l3_w\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: r._value / 100000.0}))\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {power_active_l1_w: \"L1\", power_active_l2_w: \"L2\", power_active_l3_w: \"L3\"})\n  |> keep(columns: [\"_time\", \"L1\", \"L2\", \"L3\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Daya Aktif per Fasa (kW)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "default": false,
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Berdasarkan kVA terhadap variabel capacity_kva.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "axisSoftMax": 100,
+      "axisSoftMin": 0,
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed+area"
+      }
+     },
+     "decimals": 1,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "orange",
+        "value": 70
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 15,
+    "w": 8,
+    "x": 16,
+    "y": 40
+   },
+   "id": 129,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_apparent_total_va\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: r._value / (float(v: ${capacity_kva}) * 100.0) * 100.0}))\n  |> rename(columns: {_value: \"Load %\"})\n  |> keep(columns: [\"_time\", \"Load %\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Load vs Kapasitas (%)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "amp"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L1"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "red",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L2"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "yellow",
+         "mode": "fixed"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "L3"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "fixedColor": "blue",
+         "mode": "fixed"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 15,
+    "w": 12,
+    "x": 0,
+    "y": 55
+   },
+   "id": 126,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"current_l1_a\" or r._field == \"current_l2_a\" or r._field == \"current_l3_a\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> rename(columns: {current_l1_a: \"L1\", current_l2_a: \"L2\", current_l3_a: \"L3\"})\n  |> keep(columns: [\"_time\", \"L1\", \"L2\", \"L3\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Arus Fasa (A)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Target >= 0.90; < 0.85 berpotensi denda kVArh.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "axisSoftMax": 1,
+      "axisSoftMin": 0.7,
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 8,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "dashed+area"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "orange",
+        "value": 0.85
+       },
+       {
+        "color": "green",
+        "value": 0.9
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 15,
+    "w": 12,
+    "x": 12,
+    "y": 55
+   },
+   "id": 128,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_factor\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> rename(columns: {_value: \"PF\"})\n  |> keep(columns: [\"_time\", \"PF\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Power Factor",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Nilai maksimum kW (instan) tiap 1 jam.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "bars",
+      "fillOpacity": 70,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "megwatt"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 70
+   },
+   "id": 130,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> aggregateWindow(every: 1h, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({r with _value: r._value / 100000.0}))\n  |> rename(columns: {_value: \"Peak kW\"})\n  |> keep(columns: [\"_time\", \"Peak kW\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Peak Demand per Jam (kW)",
+   "type": "timeseries"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 80
+   },
+   "id": 131,
+   "panels": [],
+   "title": "4. ENERGI, BIAYA & PROFIL BEBAN",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Selisih counter energy_wh (per jam, nonNegative) dijumlahkan, dalam kWh.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 1,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue"
+       }
+      ]
+     },
+     "unit": "kwatth"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 0,
+    "y": 81
+   },
+   "id": 132,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"energy_wh\")\n  |> aggregateWindow(every: 1h, fn: last, createEmpty: false)\n  |> difference(nonNegative: true)\n  |> group()\n  |> sum()\n  |> map(fn: (r) => ({_value: r._value / 10000.0}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Energi Periode",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "kWh x variabel tariff (Rp/kWh). Belum termasuk biaya beban, PPJ, dan denda kVArh.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue"
+       }
+      ]
+     },
+     "unit": "currency:Rp "
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 4,
+    "y": 81
+   },
+   "id": 133,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"energy_wh\")\n  |> aggregateWindow(every: 1h, fn: last, createEmpty: false)\n  |> difference(nonNegative: true)\n  |> group()\n  |> sum()\n  |> map(fn: (r) => ({_value: r._value / 10000.0 * float(v: ${tariff})}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Estimasi Biaya Energi",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Nilai maksimum power_active_total_w / 1000000 (kW).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "orange"
+       }
+      ]
+     },
+     "unit": "megwatt"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 8,
+    "y": 81
+   },
+   "id": 134,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> group()\n  |> max()\n  |> map(fn: (r) => ({_value: r._value / 100000.0}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Peak Demand",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Rata-rata kW pada periode dashboard.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "megwatt"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 12,
+    "y": 81
+   },
+   "id": 135,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> group()\n  |> mean()\n  |> map(fn: (r) => ({_value: r._value / 100000.0}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Rata-rata Beban",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Rata-rata kW / Peak kW. Makin tinggi = pemakaian kapasitas lebih efisien.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 1,
+     "mappings": [],
+     "max": 1,
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "orange",
+        "value": 0.4
+       },
+       {
+        "color": "green",
+        "value": 0.6
+       }
+      ]
+     },
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 16,
+    "y": 81
+   },
+   "id": 136,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> group()\n  |> reduce(identity: {s: 0.0, c: 0.0, m: 0.0}, fn: (r, accumulator) => ({s: accumulator.s + r._value, c: accumulator.c + 1.0, m: if r._value > accumulator.m then r._value else accumulator.m}))\n  |> map(fn: (r) => ({_value: if r.m > 0.0 then r.s / r.c / r.m else 0.0}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Load Factor",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Nilai PF minimum pada periode. Abaikan jika terjadi saat beban sangat rendah.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "orange",
+        "value": 0.85
+       },
+       {
+        "color": "green",
+        "value": 0.9
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 81
+   },
+   "id": 137,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_factor\")\n  |> group()\n  |> min()\n  |> keep(columns: [\"_value\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "PF Terburuk (min)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "bars",
+      "fillOpacity": 70,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "kwatth"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 85
+   },
+   "id": 138,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "from(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"energy_wh\")\n  |> aggregateWindow(every: 1h, fn: last, createEmpty: false)\n  |> difference(nonNegative: true)\n  |> map(fn: (r) => ({r with _value: r._value / 10000.0}))\n  |> rename(columns: {_value: \"kWh\"})\n  |> keep(columns: [\"_time\", \"kWh\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Energi per Jam (kWh)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Hari kalender WIB (UTC+7). Hari pertama/terakhir bisa parsial.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "bars",
+      "fillOpacity": 70,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 1,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "kwatth"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 85
+   },
+   "id": 139,
+   "options": {
+    "legend": {
+     "calcs": [
+      "min",
+      "max",
+      "mean",
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"energy_wh\")\n  |> aggregateWindow(every: 1h, fn: last, createEmpty: false)\n  |> difference(nonNegative: true)\n  |> group()\n  |> aggregateWindow(every: 1d, fn: sum, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value / 10000.0}))\n  |> rename(columns: {_value: \"kWh/hari\"})\n  |> keep(columns: [\"_time\", \"kWh/hari\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Energi per Hari (kWh)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Untuk melihat jam sibuk, baseline malam hari, dan peluang load shifting / sizing genset-UPS.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "fillOpacity": 80,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "lineWidth": 1,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "decimals": 2,
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       }
+      ]
+     },
+     "unit": "megwatt"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 24,
+    "x": 0,
+    "y": 93
+   },
+   "id": 140,
+   "options": {
+    "barRadius": 0,
+    "barWidth": 0.9,
+    "fullHighlight": false,
+    "groupWidth": 0.7,
+    "legend": {
+     "calcs": [],
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": false
+    },
+    "orientation": "vertical",
+    "showValue": "auto",
+    "stacking": "none",
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
+    },
+    "xField": "Jam",
+    "xTickLabelRotation": 0,
+    "xTickLabelSpacing": 0
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"date\"\nimport \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> aggregateWindow(every: 1h, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with Jam: date.hour(t: r._time), _value: r._value / 100000.0}))\n  |> group(columns: [\"Jam\"])\n  |> mean()\n  |> group()\n  |> sort(columns: [\"Jam\"])\n  |> keep(columns: [\"Jam\", \"_value\"])\n  |> rename(columns: {_value: \"Rata-rata kW\"})",
+     "refId": "A"
+    }
+   ],
+   "title": "Profil Beban Harian (rata-rata kW per jam, WIB)",
+   "type": "barchart"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Event ON/OFF dari data tegangan power meter. POWER OFF = waktu sampel tegangan terakhir sebelum data berhenti > gap_s detik; POWER ON = waktu data tegangan masuk lagi. Pemadaman yang masih berlangsung hanya punya baris POWER OFF.",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "inspect": false
+     },
+     "mappings": [
+      {
+       "options": {
+        "POWER OFF": {
+         "color": "red",
+         "index": 0,
+         "text": "POWER OFF"
+        },
+        "POWER ON": {
+         "color": "green",
+         "index": 1,
+         "text": "POWER ON"
+        }
+       },
+       "type": "value"
+      }
+     ],
+     "noValue": "Tidak ada pemadaman pada rentang waktu ini",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Durasi Padam (s)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Event"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 24,
+    "x": 0,
+    "y": 101
+   },
+   "id": 143,
+   "options": {
+    "cellHeight": "sm",
+    "footer": {
+     "countRows": false,
+     "fields": "",
+     "reducer": [
+      "sum"
+     ],
+     "show": false
+    },
+    "showHeader": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"array\"\n\ngapNs = ${gap_s} * 1000000000\nt0 = v.timeRangeStart\nt1 = if v.timeRangeStop > now() then now() else v.timeRangeStop\n\nsamples = from(bucket: \"${bucket}\")\n  |> range(start: t0, stop: t1)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> group()\n  |> keep(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: 0}))\n\nedges = array.from(rows: [{_time: t0, syn: 0}, {_time: t1, syn: 1}])\n\noutages = union(tables: [edges, samples])\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: r.syn, t: int(v: r._time)}))\n  |> difference(columns: [\"t\"])\n  |> filter(fn: (r) => r.t > gapNs)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.t), t_end: r._time, dur: float(v: r.t) / 1000000000.0, ongoing: r.syn == 1}))\n\n\noffs = outages\n  |> group()\n  |> map(fn: (r) => ({Waktu: r._time, Event: \"POWER OFF\", \"Durasi Padam (s)\": r.dur, Keterangan: if r.ongoing then \"Listrik padam (masih berlangsung)\" else \"Listrik padam\"}))\n\nons = outages\n  |> filter(fn: (r) => not r.ongoing)\n  |> group()\n  |> map(fn: (r) => ({Waktu: r.t_end, Event: \"POWER ON\", \"Durasi Padam (s)\": r.dur, Keterangan: \"Listrik pulih\"}))\n\nunion(tables: [offs, ons])\n  |> group()\n  |> sort(columns: [\"Waktu\"], desc: true)\n  |> limit(n: 200)",
+     "refId": "A"
+    }
+   ],
+   "title": "Riwayat Status Listrik (event ON/OFF)",
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {},
+      "indexByName": {
+       "Durasi Padam (s)": 2,
+       "Event": 1,
+       "Keterangan": 3,
+       "Waktu": 0
+      },
+      "renameByName": {}
+     }
+    }
+   ],
+   "type": "table"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 110
+   },
+   "id": 141,
+   "panels": [],
+   "title": "5. KEANDALAN & RIWAYAT PEMADAMAN (sumber: data tegangan power meter)",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "ON = data tegangan masuk; OFF = tidak ada data tegangan > gap_s detik. Pemadaman yang masih berlangsung ditampilkan OFF sampai sekarang.",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "custom": {
+      "fillOpacity": 80,
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": false,
+      "lineWidth": 0,
+      "spanNulls": false
+     },
+     "mappings": [
+      {
+       "options": {
+        "0": {
+         "color": "red",
+         "index": 0,
+         "text": "POWER OFF"
+        },
+        "1": {
+         "color": "green",
+         "index": 1,
+         "text": "POWER ON"
+        }
+       },
+       "type": "value"
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red"
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 24,
+    "x": 0,
+    "y": 111
+   },
+   "id": 142,
+   "options": {
+    "alignValue": "center",
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": false
+    },
+    "mergeValues": true,
+    "rowHeight": 0.8,
+    "showValue": "never",
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"array\"\n\ngapNs = ${gap_s} * 1000000000\nt0 = v.timeRangeStart\nt1 = if v.timeRangeStop > now() then now() else v.timeRangeStop\n\nsamples = from(bucket: \"${bucket}\")\n  |> range(start: t0, stop: t1)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> group()\n  |> keep(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: 0}))\n\nedges = array.from(rows: [{_time: t0, syn: 0}, {_time: t1, syn: 1}])\n\noutages = union(tables: [edges, samples])\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: r.syn, t: int(v: r._time)}))\n  |> difference(columns: [\"t\"])\n  |> filter(fn: (r) => r.t > gapNs)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.t), t_end: r._time, dur: float(v: r.t) / 1000000000.0, ongoing: r.syn == 1}))\n\ninit = array.from(rows: [{_time: time(v: int(v: t0) - 1), \"Status Listrik\": 1}])\n\noffs = outages\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, \"Status Listrik\": 0}))\n\nons = outages\n  |> filter(fn: (r) => not r.ongoing)\n  |> group()\n  |> map(fn: (r) => ({_time: r.t_end, \"Status Listrik\": 1}))\n\nunion(tables: [init, offs, ons])\n  |> group()\n  |> sort(columns: [\"_time\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "Timeline Status Listrik",
+   "type": "state-timeline"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 115
+   },
+   "id": 144,
+   "panels": [],
+   "title": "6. LAPORAN HARIAN / MINGGUAN (siap export)",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "${ds}"
+   },
+   "description": "Ringkasan harian untuk laporan mingguan teknisi listrik (hari kalender WIB): energi & biaya, demand & load factor, kVA vs kapasitas, power factor, kualitas tegangan/frekuensi, unbalance, arus netral, THD, serta pemadaman (dari gap data tegangan > gap_s detik, dicatat pada hari mulai padam). Rentang waktu diatur variabel 'Rentang laporan' dan 'Geser mundur'. Hari pertama/terakhir bisa parsial. Download lewat Inspect > Data > Download CSV.",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      },
+      "filterable": true,
+      "inspect": false
+     },
+     "mappings": [],
+     "noValue": "-",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green"
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "_time"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Tanggal"
+       },
+       {
+        "id": "unit",
+        "value": "time:YYYY-MM-DD (ddd)"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "kWh"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Energi (kWh)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "BiayaRp"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Biaya (Rp)"
+       },
+       {
+        "id": "unit",
+        "value": "currency:Rp "
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "AvgkW"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Rata-rata (kW)"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "PeakkW"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Peak Demand (kW)"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MinkW"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Beban Min / Baseline (kW)"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "LoadFactor"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Load Factor"
+       },
+       {
+        "id": "unit",
+        "value": "percentunit"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "orange",
+           "value": 0.4
+          },
+          {
+           "color": "green",
+           "value": 0.6
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "PeakkVA"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Peak (kVA)"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "LoadPct"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Peak vs Kapasitas (%)"
+       },
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 70
+          },
+          {
+           "color": "red",
+           "value": 80
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "AvgkVAr"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "kVAr rata-rata"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "AvgPF"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "PF rata-rata"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "orange",
+           "value": 0.85
+          },
+          {
+           "color": "green",
+           "value": 0.9
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MinPF"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "PF min"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "orange",
+           "value": 0.85
+          },
+          {
+           "color": "green",
+           "value": 0.9
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "PFRendah"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Waktu PF < 0.85 (%)"
+       },
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 0.01
+          },
+          {
+           "color": "red",
+           "value": 20
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "AvgV"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "V rata-rata (V)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "green",
+           "value": 198
+          },
+          {
+           "color": "red",
+           "value": 231
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MinV"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "V min (V)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "green",
+           "value": 198
+          },
+          {
+           "color": "red",
+           "value": 231
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxV"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "V max (V)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "green",
+           "value": 198
+          },
+          {
+           "color": "red",
+           "value": 231
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "VOutBand"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Waktu V di luar 198-231 V (%)"
+       },
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 0.01
+          },
+          {
+           "color": "red",
+           "value": 5
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxUnbV"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Unbalance V max (%)"
+       },
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 1
+          },
+          {
+           "color": "red",
+           "value": 2
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxI"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Arus max (A)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxUnbI"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Unbalance I max (%)"
+       },
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 10
+          },
+          {
+           "color": "red",
+           "value": 20
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxIN"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Arus netral max (A)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MinHz"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Frekuensi min (Hz)"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "green",
+           "value": 49.5
+          },
+          {
+           "color": "red",
+           "value": 50.5
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxHz"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Frekuensi max (Hz)"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "green",
+           "value": 49.5
+          },
+          {
+           "color": "red",
+           "value": 50.5
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxTHDv"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "THDv max (%)"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 5
+          },
+          {
+           "color": "red",
+           "value": 8
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MaxTHDi"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "THDi max (%)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 10
+          },
+          {
+           "color": "red",
+           "value": 20
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "DowntimeMenit"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Downtime (menit)"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "noValue",
+        "value": "0"
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "red",
+           "value": 1
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "JmlPadam"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Jml Pemadaman"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "noValue",
+        "value": "0"
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green"
+          },
+          {
+           "color": "orange",
+           "value": 1
+          },
+          {
+           "color": "red",
+           "value": 3
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Ketersediaan"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Ketersediaan (%)"
+       },
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 3
+       },
+       {
+        "id": "noValue",
+        "value": "100"
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red"
+          },
+          {
+           "color": "orange",
+           "value": 99
+          },
+          {
+           "color": "green",
+           "value": 99.9
+          }
+         ]
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 11,
+    "w": 24,
+    "x": 0,
+    "y": 116
+   },
+   "hideTimeOverride": false,
+   "id": 146,
+   "options": {
+    "cellHeight": "sm",
+    "footer": {
+     "countRows": false,
+     "fields": [
+      "Energi (kWh)",
+      "Biaya (Rp)",
+      "Downtime (menit)",
+      "Jml Pemadaman"
+     ],
+     "reducer": [
+      "sum"
+     ],
+     "show": true
+    },
+    "showHeader": true
+   },
+   "pluginVersion": "11.2.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"energy_wh\")\n  |> aggregateWindow(every: 1h, fn: last, createEmpty: false)\n  |> difference(nonNegative: true)\n  |> group()\n  |> aggregateWindow(every: 1d, fn: sum, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value / 100000.0}))\n  |> rename(columns: {_value: \"kWh\"})\n  |> keep(columns: [\"_time\", \"kWh\"])",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"energy_wh\")\n  |> aggregateWindow(every: 1h, fn: last, createEmpty: false)\n  |> difference(nonNegative: true)\n  |> group()\n  |> aggregateWindow(every: 1d, fn: sum, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value / 10000.0 * float(v: ${tariff})}))\n  |> rename(columns: {_value: \"BiayaRp\"})\n  |> keep(columns: [\"_time\", \"BiayaRp\"])",
+     "refId": "B"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value / 100.0}))\n  |> rename(columns: {_value: \"AvgkW\"})\n  |> keep(columns: [\"_time\", \"AvgkW\"])",
+     "refId": "C"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value / 100.0}))\n  |> rename(columns: {_value: \"PeakkW\"})\n  |> keep(columns: [\"_time\", \"PeakkW\"])",
+     "refId": "D"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: min, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value / 100.0}))\n  |> rename(columns: {_value: \"MinkW\"})\n  |> keep(columns: [\"_time\", \"MinkW\"])",
+     "refId": "E"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_active_total_w\")\n  |> group()\n  |> window(every: 1d)\n  |> reduce(identity: {s: 0.0, c: 0.0, m: 0.0}, fn: (r, accumulator) => ({s: accumulator.s + r._value, c: accumulator.c + 1.0, m: if r._value > accumulator.m then r._value else accumulator.m}))\n  |> map(fn: (r) => ({_time: r._start, LoadFactor: if r.m > 0.0 then r.s / r.c / r.m else 0.0}))\n  |> group()\n  |> keep(columns: [\"_time\", \"LoadFactor\"])",
+     "refId": "F"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_apparent_total_va\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({_time: r._time, PeakkVA: r._value / 100.0, LoadPct: r._value / 100.0 / float(v: ${capacity_kva}) * 100.0}))",
+     "refId": "G"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_reactive_total_var\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value / 100.0}))\n  |> rename(columns: {_value: \"AvgkVAr\"})\n  |> keep(columns: [\"_time\", \"AvgkVAr\"])",
+     "refId": "H"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_factor\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"AvgPF\"})\n  |> keep(columns: [\"_time\", \"AvgPF\"])",
+     "refId": "I"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_factor\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: min, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MinPF\"})\n  |> keep(columns: [\"_time\", \"MinPF\"])",
+     "refId": "J"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"power_factor\")\n  |> map(fn: (r) => ({r with _value: if r._value < 0.85 then 1.0 else 0.0}))\n  |> group()\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value * 100.0}))\n  |> rename(columns: {_value: \"PFRendah\"})\n  |> keep(columns: [\"_time\", \"PFRendah\"])",
+     "refId": "K"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l1_v\" or r._field == \"voltage_l2_v\" or r._field == \"voltage_l3_v\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"AvgV\"})\n  |> keep(columns: [\"_time\", \"AvgV\"])",
+     "refId": "L"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l1_v\" or r._field == \"voltage_l2_v\" or r._field == \"voltage_l3_v\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: min, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MinV\"})\n  |> keep(columns: [\"_time\", \"MinV\"])",
+     "refId": "M"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l1_v\" or r._field == \"voltage_l2_v\" or r._field == \"voltage_l3_v\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxV\"})\n  |> keep(columns: [\"_time\", \"MaxV\"])",
+     "refId": "N"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l1_v\" or r._field == \"voltage_l2_v\" or r._field == \"voltage_l3_v\")\n  |> map(fn: (r) => ({r with _value: if r._value < 198.0 or r._value > 231.0 then 1.0 else 0.0}))\n  |> group()\n  |> aggregateWindow(every: 1d, fn: mean, createEmpty: false, timeSrc: \"_start\")\n  |> map(fn: (r) => ({r with _value: r._value * 100.0}))\n  |> rename(columns: {_value: \"VOutBand\"})\n  |> keep(columns: [\"_time\", \"VOutBand\"])",
+     "refId": "O"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\nimport \"math\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"voltage_l12_v\" or r._field == \"voltage_l23_v\" or r._field == \"voltage_l31_v\")\n  |> aggregateWindow(every: 1m, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.voltage_l12_v and exists r.voltage_l23_v and exists r.voltage_l31_v)\n  |> map(fn: (r) => {\n      avg = (r.voltage_l12_v + r.voltage_l23_v + r.voltage_l31_v) / 3.0\n      dev = math.mMax(x: math.mMax(x: math.abs(x: r.voltage_l12_v - avg), y: math.abs(x: r.voltage_l23_v - avg)), y: math.abs(x: r.voltage_l31_v - avg))\n      return {r with _value: if avg > 0.0 then dev / avg * 100.0 else 0.0}\n    })\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxUnbV\"})\n  |> keep(columns: [\"_time\", \"MaxUnbV\"])",
+     "refId": "P"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"current_l1_a\" or r._field == \"current_l2_a\" or r._field == \"current_l3_a\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxI\"})\n  |> keep(columns: [\"_time\", \"MaxI\"])",
+     "refId": "Q"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\nimport \"math\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"current_l1_a\" or r._field == \"current_l2_a\" or r._field == \"current_l3_a\")\n  |> aggregateWindow(every: 1m, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> filter(fn: (r) => exists r.current_l1_a and exists r.current_l2_a and exists r.current_l3_a)\n  |> filter(fn: (r) => (r.current_l1_a + r.current_l2_a + r.current_l3_a) / 3.0 >= 2.0)\n  |> map(fn: (r) => {\n      avg = (r.current_l1_a + r.current_l2_a + r.current_l3_a) / 3.0\n      dev = math.mMax(x: math.mMax(x: math.abs(x: r.current_l1_a - avg), y: math.abs(x: r.current_l2_a - avg)), y: math.abs(x: r.current_l3_a - avg))\n      return {r with _value: if avg > 0.0 then dev / avg * 100.0 else 0.0}\n    })\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxUnbI\"})\n  |> keep(columns: [\"_time\", \"MaxUnbI\"])",
+     "refId": "R"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"current_neutral_a\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxIN\"})\n  |> keep(columns: [\"_time\", \"MaxIN\"])",
+     "refId": "S"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"frequency_hz\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: min, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MinHz\"})\n  |> keep(columns: [\"_time\", \"MinHz\"])",
+     "refId": "T"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"frequency_hz\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxHz\"})\n  |> keep(columns: [\"_time\", \"MaxHz\"])",
+     "refId": "U"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"thd_voltage_l1_percent\" or r._field == \"thd_voltage_l2_percent\" or r._field == \"thd_voltage_l3_percent\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxTHDv\"})\n  |> keep(columns: [\"_time\", \"MaxTHDv\"])",
+     "refId": "V"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\nfrom(bucket: \"${bucket}\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\")\n  |> filter(fn: (r) => r._field == \"thd_current_l1_percent\" or r._field == \"thd_current_l2_percent\" or r._field == \"thd_current_l3_percent\")\n  |> group()\n  |> aggregateWindow(every: 1d, fn: max, createEmpty: false, timeSrc: \"_start\")\n  |> rename(columns: {_value: \"MaxTHDi\"})\n  |> keep(columns: [\"_time\", \"MaxTHDi\"])",
+     "refId": "W"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "${ds}"
+     },
+     "query": "import \"array\"\nimport \"date\"\nimport \"timezone\"\n\noption location = timezone.fixed(offset: 7h)\n\ngapNs = ${gap_s} * 1000000000\nt0 = v.timeRangeStart\nt1 = if v.timeRangeStop > now() then now() else v.timeRangeStop\n\nsamples = from(bucket: \"${bucket}\")\n  |> range(start: t0, stop: t1)\n  |> filter(fn: (r) => r.site == \"${site}\" and r.panel == \"${panel}\")\n  |> filter(fn: (r) => r._measurement == \"panel_data_v2\" and r._field == \"voltage_l1_v\")\n  |> group()\n  |> keep(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: 0}))\n\nedges = array.from(rows: [{_time: t0, syn: 0}, {_time: t1, syn: 1}])\n\noutages = union(tables: [edges, samples])\n  |> group()\n  |> sort(columns: [\"_time\"])\n  |> map(fn: (r) => ({_time: r._time, syn: r.syn, t: int(v: r._time)}))\n  |> difference(columns: [\"t\"])\n  |> filter(fn: (r) => r.t > gapNs)\n  |> map(fn: (r) => ({_time: time(v: int(v: r._time) - r.t), t_end: r._time, dur: float(v: r.t) / 1000000000.0, ongoing: r.syn == 1}))\n\noutages\n  |> map(fn: (r) => ({_time: date.truncate(t: r._time, unit: 1d), dur: r.dur}))\n  |> group(columns: [\"_time\"])\n  |> reduce(identity: {n: 0, s: 0.0}, fn: (r, accumulator) => ({n: accumulator.n + 1, s: accumulator.s + r.dur}))\n  |> group()\n  |> map(fn: (r) => ({_time: r._time, DowntimeMenit: r.s / 60.0, JmlPadam: r.n, Ketersediaan: (1.0 - r.s / 86400.0) * 100.0}))",
+     "refId": "X"
+    }
+   ],
+   "timeFrom": "${rpt_range}",
+   "timeShift": "${rpt_shift}",
+   "title": "Ringkasan Harian - Laporan Mingguan",
+   "transformations": [
+    {
+     "id": "joinByField",
+     "options": {
+      "byField": "_time",
+      "mode": "outer"
+     }
+    },
+    {
+     "id": "sortBy",
+     "options": {
+      "fields": {},
+      "sort": [
+       {
+        "desc": true,
+        "field": "_time"
+       }
+      ]
+     }
+    }
+   ],
+   "type": "table"
+  }
+ ],
+ "refresh": "30s",
+ "schemaVersion": 42,
+ "tags": [
+  "power",
+  "electrical",
+  "datacenter",
+  "influxdb",
+  "flux",
+  "panel-02"
+ ],
+ "templating": {
+  "list": [
+   {
+    "current": {
+     "selected": true,
+     "text": "InfluxDB-Power",
+     "value": "afyl7prff3mkgb"
+    },
+    "hide": 0,
+    "includeAll": false,
+    "label": "Data Source (InfluxDB Flux)",
+    "multi": false,
+    "name": "ds",
+    "options": [
+     {
+      "selected": true,
+      "text": "InfluxDB-Power",
+      "value": "afyl7prff3mkgb"
+     }
+    ],
+    "query": "influxdb",
+    "refresh": 1,
+    "regex": "",
+    "skipUrlSync": false,
+    "type": "datasource"
+   },
+   {
+    "current": {
+     "selected": false,
+     "text": "powermeter-bucket",
+     "value": "powermeter-bucket"
+    },
+    "hide": 0,
+    "label": "Bucket",
+    "name": "bucket",
+    "options": [
+     {
+      "selected": true,
+      "text": "powermeter-bucket",
+      "value": "powermeter-bucket"
+     }
+    ],
+    "query": "powermeter-bucket",
+    "skipUrlSync": false,
+    "type": "textbox"
+   },
+   {
+    "current": {
+     "selected": false,
+     "text": "site-1",
+     "value": "site-1"
+    },
+    "datasource": null,
+    "description": null,
+    "hide": 0,
+    "includeAll": null,
+    "multi": null,
+    "name": "site",
+    "options": [],
+    "query": "site-1",
+    "refresh": null,
+    "skipUrlSync": false,
+    "type": "textbox"
+   },
+   {
+    "current": {
+     "selected": true,
+     "text": "PANEL-02",
+     "value": "PANEL-02"
+    },
+    "datasource": null,
+    "description": "Dashboard khusus PANEL-02 (default PANEL-02). Variabel kapasitas/tarif mengikuti link dari backend atau dapat diubah manual.",
+    "hide": 0,
+    "includeAll": false,
+    "multi": false,
+    "name": "panel",
+    "options": [
+     {
+      "selected": false,
+      "text": "PANEL-01",
+      "value": "PANEL-01"
+     },
+     {
+      "selected": true,
+      "text": "PANEL-02",
+      "value": "PANEL-02"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-03",
+      "value": "PANEL-03"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-04",
+      "value": "PANEL-04"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-05",
+      "value": "PANEL-05"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-06",
+      "value": "PANEL-06"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-07",
+      "value": "PANEL-07"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-08",
+      "value": "PANEL-08"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-09",
+      "value": "PANEL-09"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-10",
+      "value": "PANEL-10"
+     },
+     {
+      "selected": false,
+      "text": "PANEL-11",
+      "value": "PANEL-11"
+     }
+    ],
+    "query": "PANEL-01 : PANEL-01, PANEL-02 : PANEL-02, PANEL-03 : PANEL-03, PANEL-04 : PANEL-04, PANEL-05 : PANEL-05, PANEL-06 : PANEL-06, PANEL-07 : PANEL-07, PANEL-08 : PANEL-08, PANEL-09 : PANEL-09, PANEL-10 : PANEL-10, PANEL-11 : PANEL-11",
+    "refresh": 0,
+    "skipUrlSync": false,
+    "sort": 0,
+    "type": "custom"
+   },
+   {
+    "current": {
+     "selected": false,
+     "text": "33",
+     "value": "33"
+    },
+    "hide": 0,
+    "label": "Kapasitas panel/trafo (kVA)",
+    "name": "capacity_kva",
+    "options": [
+     {
+      "selected": true,
+      "text": "33",
+      "value": "33"
+     }
+    ],
+    "query": "33",
+    "skipUrlSync": false,
+    "type": "textbox"
+   },
+   {
+    "current": {
+     "selected": false,
+     "text": "1444.7",
+     "value": "1444.7"
+    },
+    "hide": 0,
+    "label": "Tarif (Rp/kWh)",
+    "name": "tariff",
+    "options": [
+     {
+      "selected": true,
+      "text": "1444.7",
+      "value": "1444.7"
+     }
+    ],
+    "query": "1444.7",
+    "skipUrlSync": false,
+    "type": "textbox"
+   },
+   {
+    "current": {
+     "selected": false,
+     "text": "30",
+     "value": "30"
+    },
+    "hide": 0,
+    "label": "Batas gap data tegangan = padam (detik)",
+    "name": "gap_s",
+    "options": [
+     {
+      "selected": true,
+      "text": "30",
+      "value": "30"
+     }
+    ],
+    "query": "30",
+    "skipUrlSync": false,
+    "type": "textbox"
+   }
+  ]
+ },
+ "time": {
+  "from": "now-2d",
+  "to": "now"
+ },
+ "timepicker": {
+  "refresh_intervals": [
+   "10s",
+   "30s",
+   "1m",
+   "5m",
+   "15m",
+   "1h"
+  ]
+ },
+ "timezone": "Asia/Jakarta",
+ "title": "Gedung C v3 - Power Monitoring - PANEL-02",
+ "uid": "gedungCv3-panel-02",
+ "version": 0,
+ "weekStart": "monday"
+}

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block subtitle %}<p class="subtitle">Inventaris pasangan gateway, status koneksi, dan akses cepat ke konfigurasi aman.</p>{% endblock %}
+{% block topbar_actions %}
+<a class="btn btn-secondary btn-sm" href="/settings/mqtt">Koneksi MQTT</a>
+{% endblock %}
+{% block content %}
+<div class="card mb-16">
+  <div class="card-body between">
+    <div class="inline">
+      <span class="badge {% if mqtt_connected %}ok{% else %}danger{% endif %}">{% if mqtt_connected %}MQTT terhubung{% else %}MQTT terputus{% endif %}</span>
+      <span class="small"><strong>{{ mqtt_profile }}</strong> <span class="muted">· {{ mqtt_detail }}</span></span>
+    </div>
+    <span class="small muted">{{ pair_count }} gateway pair terdaftar</span>
+  </div>
+</div>
+
+{% if is_admin %}
+<details class="card mb-16">
+  <summary style="padding:14px 20px; cursor:pointer" class="between">
+    <span><strong>Daftarkan gateway pair baru</strong> <span class="small muted">· situs + Gateway 2 + Gateway 1</span></span>
+    <span class="btn btn-primary btn-sm">Tambah pair</span>
+  </summary>
+  <div class="card-body" style="border-top:1px solid var(--slate-100)">
+    <form method="post" action="/gateways/pair">
+      <input type="hidden" name="_csrf" value="{{ user.csrf }}">
+      <div class="form-grid">
+        <label class="field"><span>Nama situs</span><input type="text" name="site_name" placeholder="Gedung C" required></label>
+        <label class="field"><span>Slug situs (topik MQTT)</span><input type="text" name="site_slug" placeholder="site-2" pattern="[a-z0-9_-]+" required><small>Huruf kecil/angka/-/_; dipakai pada pm/&lt;site&gt;/&lt;gateway&gt;/...</small></label>
+        <label class="field"><span>Nama gateway pair</span><input type="text" name="pair_name" placeholder="Gateway Pair 02" required></label>
+        <label class="field"><span>Slug gateway (topik MQTT)</span><input type="text" name="pair_slug" placeholder="gw-2" pattern="[a-z0-9_-]+" required></label>
+        <label class="field"><span>Nama Gateway 2 (uplink)</span><input type="text" name="uplink_name" placeholder="Gateway 2 · Uplink" required></label>
+        <label class="field"><span>Model Gateway 2</span><input type="text" name="uplink_model" value="esp32-eth01"></label>
+        <label class="field"><span>MAC Gateway 2 (opsional)</span><input type="text" name="uplink_mac" placeholder="AA:BB:CC:DD:EE:FF"></label>
+        <label class="field"><span>Nama Gateway 1 (radio)</span><input type="text" name="radio_name" placeholder="Gateway 1 · Radio" required></label>
+        <label class="field"><span>Model Gateway 1</span><input type="text" name="radio_model" value="esp32"></label>
+        <label class="field"><span>MAC Gateway 1 (opsional)</span><input type="text" name="radio_mac" placeholder="AA:BB:CC:DD:EE:FF"></label>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Simpan gateway pair</button><span class="small muted">Perangkat perlu diprovisioning ke site/gateway slug yang sama agar topiknya cocok.</span></div>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+{% if has_pairs %}
+<div class="pair-grid">
+  {% for p in pairs %}
+  <article class="card pair-card">
+    <div class="pair-head">
+      <div>
+        <div class="eyebrow">{{ p.site_name }}</div>
+        <h3>{{ p.name }}</h3>
+        <p class="mono">{{ p.site_slug }}/{{ p.slug }}</p>
+      </div>
+      <div class="inline">
+        {% if p.legacy_source %}<span class="badge info no-dot">Sumber legacy</span>{% endif %}
+        {% if p.ota_busy %}<span class="badge warn">OTA / konfigurasi aktif</span>{% endif %}
+      </div>
+    </div>
+    <div class="pair-flow">
+      {% if p.uplink.is_some() %}
+      {% let u = p.uplink.as_ref().unwrap() %}
+      <a class="flow-row" href="{{ u.href }}">
+        <span class="flow-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v5H3V6a1 1 0 0 1 1-1Zm-1 8h18v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5Zm3 2v2h2v-2H6Z"/></svg></span>
+        <span class="flow-main"><strong>{{ u.name }}</strong><small>{{ u.role_tag }} · {{ u.hardware }} · {{ u.mac }}</small></span>
+        <span class="right"><span class="badge {{ u.badge_class }}">{{ u.status_label }}</span><span class="sub small muted">FW {{ u.firmware }} · rev {{ u.config_revision }}</span></span>
+      </a>
+      {% else %}
+      <div class="flow-row plain"><span class="flow-main"><strong>Gateway 2 belum terdaftar</strong><small>Perangkat uplink belum ada pada pasangan ini.</small></span></div>
+      {% endif %}
+      <div class="flow-connector">UART2 · 115200 8N1 · telemetri &amp; alert</div>
+      {% if p.radio.is_some() %}
+      {% let r = p.radio.as_ref().unwrap() %}
+      <a class="flow-row" href="{{ r.href }}">
+        <span class="flow-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 1 9 9h-2a7 7 0 0 0-11.9-5L9 9H3V3l2.6 2.6A9 9 0 0 1 12 3Zm0 18a9 9 0 0 1-9-9h2a7 7 0 0 0 11.9 5L15 15h6v6l-2.6-2.6A9 9 0 0 1 12 21Z"/></svg></span>
+        <span class="flow-main"><strong>{{ r.name }}</strong><small>{{ r.role_tag }} · {{ r.hardware }} · {{ r.mac }}</small></span>
+        <span class="right"><span class="badge {{ r.badge_class }}">{{ r.status_label }}</span><span class="sub small muted">FW {{ r.firmware }} · rev {{ r.config_revision }}</span></span>
+      </a>
+      {% else %}
+      <div class="flow-row plain"><span class="flow-main"><strong>Gateway 1 belum terdaftar</strong><small>Perangkat radio ESP-NOW belum ada pada pasangan ini.</small></span></div>
+      {% endif %}
+    </div>
+    <div class="divider"></div>
+    <div class="between">
+      <span class="small muted">Node terhubung</span>
+      {% if p.has_nodes %}<div class="node-chips" style="margin-top:0">{% for n in p.nodes %}<a class="node-chip" href="{{ n.href }}"><span class="dot-status {% if n.online %}on{% endif %}"></span>{{ n.name }}</a>{% endfor %}</div>{% else %}<span class="small muted">Belum ada</span>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><div class="empty"><div class="empty-icon">⌁</div><strong>Belum ada gateway pair</strong>Daftarkan situs dan pasangan gateway terlebih dahulu untuk mulai memantau armada.</div></div>
+{% endif %}
+
+<div class="banner banner-info mt-24" role="note">
+  <span class="banner-icon">i</span>
+  <div><strong>Aturan aman:</strong> perubahan kanal ESP-NOW, baud UART, dan identitas/MAC node tidak tersedia dari UI karena dapat memutus komunikasi. Pengaturan tersebut hanya dilakukan lewat prosedur USB. Perubahan MQTT Gateway 2 memakai ACK + rollback ke konfigurasi terakhir yang bekerja.</div>
+</div>
+{% endblock %}

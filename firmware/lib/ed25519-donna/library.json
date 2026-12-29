@@ -1,0 +1,9 @@
+{
+  "name": "ed25519-donna",
+  "version": "1.0.0",
+  "description": "Vendored ed25519-donna (public domain) used for on-device OTA manifest signature verification. Verify-only build; custom random stub is provided for completeness.",
+  "build": {
+    "srcFilter": ["+<ed25519.c>"],
+    "flags": ["-DED25519_CUSTOMRANDOM", "-DED25519_REFHASH"]
+  }
+}
